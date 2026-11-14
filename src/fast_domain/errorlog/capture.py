@@ -47,7 +47,13 @@ class ErrorLogCapture:
         key = self._dedup_key(payload)
         now = time.monotonic()
         self._prune_dedup(now)
-        if now - self._dedup.get(key, 0) < self.settings.dedup_window_seconds:
+        # monotonic() has an arbitrary origin (boot time on Linux), so an unseen
+        # key must not be compared against zero or early events are dropped.
+        last_submitted_at = self._dedup.get(key)
+        if (
+            last_submitted_at is not None
+            and now - last_submitted_at < self.settings.dedup_window_seconds
+        ):
             return
         self._dedup[key] = now
         self._prune_dedup(now)

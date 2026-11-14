@@ -294,6 +294,48 @@ def test_capture_dedup_does_not_refresh_suppressed_timestamp(monkeypatch):
         capture.stop()
 
 
+def test_capture_dedup_keeps_first_event_when_clock_is_below_window(monkeypatch):
+    # time.monotonic() has an arbitrary origin and on Linux counts from boot,
+    # so a freshly started host can read below dedup_window_seconds. An unseen
+    # key must still be captured instead of being compared against time zero.
+    import fast_domain.errorlog.capture as capture_module
+
+    settings = SimpleNamespace(
+        queue_size=10,
+        batch_size=10,
+        flush_interval_seconds=1,
+        dedup_window_seconds=60,
+        secret_key_pattern="password|token",
+        redact_patterns=[],
+        environment_secret_keys=[],
+    )
+    clock = SimpleNamespace(now=0.0)
+    monkeypatch.setattr(
+        capture_module, "time", SimpleNamespace(monotonic=lambda: clock.now)
+    )
+    monkeypatch.setattr(ErrorLogCapture, "_run", lambda self: self._stop.wait())
+    capture = ErrorLogCapture(settings)
+    try:
+        payload = {
+            "error_type": "ERROR",
+            "path": None,
+            "logger_name": "tasks.one",
+            "message": "failure right after boot",
+        }
+        capture.submit(payload)
+        assert capture.queue.qsize() == 1
+
+        clock.now = 59.0
+        capture.submit(payload)
+        assert capture.queue.qsize() == 1
+
+        clock.now = 60.0
+        capture.submit(payload)
+        assert capture.queue.qsize() == 2
+    finally:
+        capture.stop()
+
+
 def test_capture_dedup_evicts_oldest_entries_at_size_bound(monkeypatch):
     settings = SimpleNamespace(
         queue_size=10,
