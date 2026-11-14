@@ -547,7 +547,7 @@ reimplementing it.
 
 | Tool | Supplied by | Installation owner | Supported minimum |
 | --- | --- | --- | --- |
-| `yt-dlp` and EJS solver | Project virtual environment via the `youtube` extra | fast-domain script runs `uv sync --inexact --extra youtube` | Lockfile version (`2026.8.19`) |
+| `yt-dlp` and EJS solver | Project virtual environment via the `youtube` extra | fast-domain script runs `uv sync --inexact --extra youtube` | Lockfile version (`2026.10.26`) |
 | `ffmpeg` | OS package | fast-domain script installs the OS package on apt-based Linux | 6.1.1 |
 | `ffprobe` | OS `ffmpeg` package | fast-domain script installs the OS package on apt-based Linux | 6.1.1 |
 | JavaScript runtime | Worker environment | Deployment owner installs Node.js | Node.js 22.0.0 |
