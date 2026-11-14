@@ -168,3 +168,52 @@ async def test_media_routes_accept_any_mount_optional_auth(
         default_admin_token,
     )
     assert default_admin_response.status_code == 200
+
+
+async def test_media_routes_deny_tenant_callers_before_type_mismatch_404(
+    async_db_test,
+    auth_client_factory,
+    configure_upload_dirs,
+    test_config,
+):
+    client = _tenant_media_client(auth_client_factory, test_config, two_tenant_mounts())
+    authenticated_item_id = await _create_image_asset(
+        async_db_test,
+        configure_upload_dirs,
+        AssetVisibility.AUTHENTICATED,
+    )
+    admin_item_id = await _create_image_asset(
+        async_db_test,
+        configure_upload_dirs,
+        AssetVisibility.ADMIN,
+    )
+    tenant_a_auth = create_test_user_with_role(
+        client,
+        email="tenant-media-mismatch-a@example.com",
+        tenant="a",
+    )
+    # The asset is an image, so none of these subresource routes apply to it.
+    subresource_suffixes = ["/thumbnail", "/download", "/screenshot"]
+
+    for suffix in subresource_suffixes:
+        tenant_admin_denied = authenticated_request(
+            client,
+            "GET",
+            f"/media/assets/{admin_item_id}{suffix}",
+            tenant_a_auth["access_token"],
+        )
+        assert tenant_admin_denied.status_code == 403
+
+        tenant_allowed = authenticated_request(
+            client,
+            "GET",
+            f"/media/assets/{authenticated_item_id}{suffix}",
+            tenant_a_auth["access_token"],
+        )
+        assert tenant_allowed.status_code == 404
+        assert tenant_allowed.json()["detail"] == "Asset not found"
+
+    client.cookies.clear()
+    for suffix in subresource_suffixes:
+        anonymous_response = client.get(f"/media/assets/{authenticated_item_id}{suffix}")
+        assert anonymous_response.status_code == 401

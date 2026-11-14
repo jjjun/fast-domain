@@ -1,18 +1,28 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from fast_domain.assets.models.asset_item import (
+    AssetType,
     AssetVisibility,
 )
 from fast_domain.assets.models.asset_item_youtube import (
     YoutubeDownloadStatus,
 )
 from fast_domain.assets.services.asset_purge_service import AssetPurgeService
+from fast_domain.auth.backend import get_jwt_strategy
+from fast_domain.auth.models import User
+from fast_domain.config import config as fast_domain_config
 from fast_domain.testing import authenticated_request, create_test_user_with_role
-from tests.fixtures.assets import persist_link_asset, persist_youtube_asset
+from tests.fixtures.assets import (
+    make_test_asset_item,
+    persist_link_asset,
+    persist_youtube_asset,
+)
 from tests.fixtures.images import image_bytes, image_file
 
 
@@ -504,3 +514,230 @@ async def test_youtube_download_media_out_of_root_storage_path_returns_403(
     response = client.get(f"/media/assets/{item_id}/download")
 
     assert response.status_code == 403
+
+
+# Route suffix -> (asset type the route serves, 404 detail for another type,
+# 404 detail for that type without the stored file).
+_MEDIA_ROUTES = {
+    "": ("image", "Asset media not found", "Asset media not found"),
+    "/thumbnail": ("youtube", "Asset not found", "Thumbnail not found"),
+    "/download": ("youtube", "Asset not found", "Download not found"),
+    "/download/audio": ("youtube", "Asset not found", "Download not found"),
+    "/download/video": ("youtube", "Asset not found", "Download not found"),
+    "/screenshot": ("link", "Asset not found", "Screenshot not found"),
+}
+
+
+def _write_probe_file(upload_root: Path, relative_path: str) -> str:
+    file_path = upload_root / relative_path
+    file_path.parent.mkdir(parents=True, exist_ok=True)
+    file_path.write_bytes(b"media")
+    return relative_path
+
+
+async def _create_media_probe_assets(
+    async_db_test,
+    upload_root: Path,
+    visibility: AssetVisibility,
+    *,
+    deleted_at: datetime | None = None,
+) -> dict[str, int]:
+    """Create one asset per route type, each with and without its stored files."""
+    tag = f"{visibility.value}-{'deleted' if deleted_at else 'live'}"
+    common = {"visibility": visibility, "deleted_at": deleted_at}
+    image_file_asset = make_test_asset_item(
+        title=f"probe-image-file-{tag}",
+        type=AssetType.IMAGE,
+        storage_path=_write_probe_file(upload_root, f"assets/probe/{tag}-image.png"),
+        size_bytes=5,
+        note="",
+        meta={},
+        **common,
+    )
+    image_empty_asset = make_test_asset_item(
+        title=f"probe-image-empty-{tag}",
+        type=AssetType.IMAGE,
+        storage_path="",
+        size_bytes=0,
+        note="",
+        meta={},
+        **common,
+    )
+    async_db_test.add_all([image_file_asset, image_empty_asset])
+    youtube_file = await persist_youtube_asset(
+        async_db_test,
+        title=f"probe-youtube-file-{tag}",
+        video_id=f"probe-yt-file-{tag}",
+        asset_fields=common,
+        youtube_fields={
+            "thumbnail_storage_path": _write_probe_file(
+                upload_root, f"assets/probe/{tag}-thumb.png"
+            ),
+            "download_storage_path": _write_probe_file(
+                upload_root, f"assets/probe/{tag}-download.mp4"
+            ),
+            "download_audio_storage_path": _write_probe_file(
+                upload_root, f"assets/probe/{tag}-download.m4a"
+            ),
+            "download_video_storage_path": _write_probe_file(
+                upload_root, f"assets/probe/{tag}-download-video.mp4"
+            ),
+        },
+    )
+    youtube_empty = await persist_youtube_asset(
+        async_db_test,
+        title=f"probe-youtube-empty-{tag}",
+        video_id=f"probe-yt-empty-{tag}",
+        asset_fields=common,
+    )
+    link_file = await persist_link_asset(
+        async_db_test,
+        title=f"probe-link-file-{tag}",
+        url=f"https://example.com/probe-file-{tag}",
+        asset_fields=common,
+        link_fields={
+            "screenshot_storage_path": _write_probe_file(
+                upload_root, f"assets/probe/{tag}-screen.png"
+            )
+        },
+    )
+    link_empty = await persist_link_asset(
+        async_db_test,
+        title=f"probe-link-empty-{tag}",
+        url=f"https://example.com/probe-empty-{tag}",
+        asset_fields=common,
+    )
+    await async_db_test.flush()
+    asset_ids = {
+        "image_file": image_file_asset.id,
+        "image_empty": image_empty_asset.id,
+        "youtube_file": youtube_file.asset_item_id,
+        "youtube_empty": youtube_empty.asset_item_id,
+        "link_file": link_file.asset_item_id,
+        "link_empty": link_empty.asset_item_id,
+    }
+    await async_db_test.commit()
+    return asset_ids
+
+
+async def _bearer_headers(async_db_test, *, role: str) -> dict[str, str]:
+    """Insert a user with ``role`` directly and return its Bearer header.
+
+    ``create_test_user_with_role`` cannot create a non-default role inside an
+    async test, so mint the token the way the tenant-mount media test does.
+    """
+    user = User(
+        email=f"media-probe-{role}@example.com",
+        hashed_password="hashed",
+        role=role,
+        tenant=fast_domain_config.auth.tenant,
+        display_name="Media Probe",
+    )
+    async_db_test.add(user)
+    await async_db_test.commit()
+    return {"Authorization": f"Bearer {await get_jwt_strategy().write_token(user)}"}
+
+
+def _probe_media_routes(
+    client: TestClient,
+    asset_ids: dict[str, int],
+    headers: dict[str, str] | None = None,
+) -> dict[tuple[str, str], tuple[int, str | None]]:
+    """Request every media route for every probe asset; map to (status, detail)."""
+    outcomes = {}
+    for suffix in _MEDIA_ROUTES:
+        for asset_key, asset_id in asset_ids.items():
+            response = client.get(f"/media/assets/{asset_id}{suffix}", headers=headers)
+            detail = response.json().get("detail") if response.status_code == 404 else None
+            outcomes[(suffix, asset_key)] = (response.status_code, detail)
+    return outcomes
+
+
+def _expected_authorized_outcomes(
+    asset_ids: dict[str, int],
+) -> dict[tuple[str, str], tuple[int, str | None]]:
+    expected = {}
+    for suffix, (route_type, mismatch_detail, empty_detail) in _MEDIA_ROUTES.items():
+        for asset_key in asset_ids:
+            asset_type, _, stored_files = asset_key.partition("_")
+            if asset_type != route_type:
+                expected[(suffix, asset_key)] = (404, mismatch_detail)
+            elif stored_files == "empty":
+                expected[(suffix, asset_key)] = (404, empty_detail)
+            else:
+                expected[(suffix, asset_key)] = (200, None)
+    return expected
+
+
+@pytest.mark.parametrize(
+    "visibility", [AssetVisibility.AUTHENTICATED, AssetVisibility.ADMIN]
+)
+async def test_media_routes_deny_before_revealing_type_or_stored_files(
+    assets_auth_client,
+    configure_upload_dirs,
+    async_db_test,
+    visibility,
+):
+    client = assets_auth_client
+    asset_ids = await _create_media_probe_assets(
+        async_db_test, configure_upload_dirs, visibility
+    )
+
+    client.cookies.clear()
+    anonymous = _probe_media_routes(client, asset_ids)
+    assert anonymous == {key: (401, None) for key in anonymous}
+
+    if visibility == AssetVisibility.ADMIN:
+        user_headers = await _bearer_headers(async_db_test, role="user")
+        non_admin = _probe_media_routes(client, asset_ids, user_headers)
+        assert non_admin == {key: (403, None) for key in non_admin}
+
+
+@pytest.mark.parametrize(
+    ("visibility", "caller_role"),
+    [
+        (AssetVisibility.PUBLIC, None),
+        (AssetVisibility.AUTHENTICATED, "user"),
+        (AssetVisibility.ADMIN, "admin"),
+    ],
+)
+async def test_media_routes_return_specific_not_found_to_authorized_callers(
+    assets_auth_client,
+    configure_upload_dirs,
+    async_db_test,
+    visibility,
+    caller_role,
+):
+    client = assets_auth_client
+    asset_ids = await _create_media_probe_assets(
+        async_db_test, configure_upload_dirs, visibility
+    )
+
+    client.cookies.clear()
+    headers = (
+        await _bearer_headers(async_db_test, role=caller_role) if caller_role else None
+    )
+
+    assert _probe_media_routes(
+        client, asset_ids, headers
+    ) == _expected_authorized_outcomes(asset_ids)
+
+
+async def test_media_routes_return_404_for_missing_and_soft_deleted_assets(
+    assets_auth_client,
+    configure_upload_dirs,
+    async_db_test,
+):
+    client = assets_auth_client
+    deleted_ids = await _create_media_probe_assets(
+        async_db_test,
+        configure_upload_dirs,
+        AssetVisibility.AUTHENTICATED,
+        deleted_at=datetime.now(timezone.utc),
+    )
+    missing_ids = {"missing": max(deleted_ids.values()) + 1000}
+
+    client.cookies.clear()
+    outcomes = _probe_media_routes(client, {**deleted_ids, **missing_ids})
+
+    assert {status for status, _ in outcomes.values()} == {404}

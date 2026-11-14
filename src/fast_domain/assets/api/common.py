@@ -82,23 +82,40 @@ async def create_asset_response(
         raise_http_from_service_exception(exc)
 
 
-async def get_typed_asset_or_404(
+async def get_asset_or_404(
     *,
     item_id: int,
     session: AsyncSession,
     expected_type: AssetType,
-    detail_attr: str,
     not_found_detail: str,
 ):
+    """Load an asset with the ``expected_type`` detail row, 404 only if missing.
+
+    The type is not checked here: a caller that gates on visibility must do so
+    before ``get_typed_detail_or_404``, so a type mismatch is not disclosed to
+    callers who may not read the asset.
+    """
     service = AssetItemService(session=session)
     asset = await service.get_asset_by_id(
         item_id,
         options=AssetItemRepository.type_detail_load_options(expected_type),
     )
-    detail = getattr(asset, detail_attr, None) if asset is not None else None
-    if asset is None or asset.type != expected_type or detail is None:
+    if asset is None:
         raise HTTPException(status_code=404, detail=not_found_detail)
-    return asset, detail
+    return asset
+
+
+def get_typed_detail_or_404(
+    asset,
+    *,
+    expected_type: AssetType,
+    detail_attr: str,
+    not_found_detail: str,
+):
+    detail = getattr(asset, detail_attr, None)
+    if asset.type != expected_type or detail is None:
+        raise HTTPException(status_code=404, detail=not_found_detail)
+    return detail
 
 
 async def upload_image_subresource(

@@ -8,7 +8,8 @@ from repom.database import get_async_db_session
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fast_domain.assets.api.common import (
-    get_typed_asset_or_404,
+    get_asset_or_404,
+    get_typed_detail_or_404,
     raise_http_from_service_exception,
 )
 from fast_domain.assets.models.asset_item import AssetType, AssetVisibility
@@ -30,6 +31,36 @@ def _ensure_asset_media_access(asset, current_user: User | None) -> None:
         ensure_asset_media_access(asset, current_user)
     except Exception as exc:
         raise_http_from_service_exception(exc)
+
+
+async def _get_readable_typed_asset(
+    *,
+    item_id: int,
+    session: AsyncSession,
+    current_user: User | None,
+    expected_type: AssetType,
+    detail_attr: str,
+):
+    """Load a typed asset and its detail row for a caller allowed to read it.
+
+    Visibility is checked right after the row is loaded and before the type or
+    detail checks, so a caller who may not read the asset gets the same 401/403
+    whatever its type or stored files.
+    """
+    asset = await get_asset_or_404(
+        item_id=item_id,
+        session=session,
+        expected_type=expected_type,
+        not_found_detail="Asset not found",
+    )
+    _ensure_asset_media_access(asset, current_user)
+    detail = get_typed_detail_or_404(
+        asset,
+        expected_type=expected_type,
+        detail_attr=detail_attr,
+        not_found_detail="Asset not found",
+    )
+    return asset, detail
 
 
 def _asset_media_headers(
@@ -142,13 +173,14 @@ async def serve_asset_media(
 ) -> Response:
     service = AssetItemService(session=session)
     asset = await service.get_asset_by_id(item_id)
+    if asset is None:
+        raise HTTPException(status_code=404, detail="Asset media not found")
+    _ensure_asset_media_access(asset, current_user)
     if (
-        asset is None
-        or asset.type not in {AssetType.AUDIO, AssetType.VIDEO, AssetType.IMAGE}
+        asset.type not in {AssetType.AUDIO, AssetType.VIDEO, AssetType.IMAGE}
         or not asset.storage_path
     ):
         raise HTTPException(status_code=404, detail="Asset media not found")
-    _ensure_asset_media_access(asset, current_user)
     return _asset_file_response(
         request=request,
         path=_resolve_and_validate_file_path(asset.storage_path),
@@ -165,16 +197,15 @@ async def serve_asset_thumbnail(
     session: AsyncSession = Depends(get_async_db_session),
 ) -> Response:
     """Serve a YouTube asset's thumbnail image."""
-    asset, youtube = await get_typed_asset_or_404(
+    asset, youtube = await _get_readable_typed_asset(
         item_id=item_id,
         session=session,
+        current_user=current_user,
         expected_type=AssetType.YOUTUBE,
         detail_attr="youtube",
-        not_found_detail="Asset not found",
     )
     if not youtube.thumbnail_storage_path:
         raise HTTPException(status_code=404, detail="Thumbnail not found")
-    _ensure_asset_media_access(asset, current_user)
     return _asset_file_response(
         request=request,
         path=_resolve_and_validate_file_path(youtube.thumbnail_storage_path),
@@ -191,17 +222,16 @@ async def _serve_youtube_download_file(
     current_user: User | None,
     session: AsyncSession,
 ) -> Response:
-    asset, youtube = await get_typed_asset_or_404(
+    asset, youtube = await _get_readable_typed_asset(
         item_id=item_id,
         session=session,
+        current_user=current_user,
         expected_type=AssetType.YOUTUBE,
         detail_attr="youtube",
-        not_found_detail="Asset not found",
     )
     storage_path = storage_path_for(youtube, variant)
     if not storage_path:
         raise HTTPException(status_code=404, detail="Download not found")
-    _ensure_asset_media_access(asset, current_user)
     full_path = _resolve_and_validate_file_path(storage_path)
     media_type, _ = mimetypes.guess_type(full_path.name)
     return _asset_file_response(
@@ -272,16 +302,15 @@ async def serve_asset_screenshot(
     session: AsyncSession = Depends(get_async_db_session),
 ) -> Response:
     """Serve a Link asset's screenshot image."""
-    asset, link = await get_typed_asset_or_404(
+    asset, link = await _get_readable_typed_asset(
         item_id=item_id,
         session=session,
+        current_user=current_user,
         expected_type=AssetType.LINK,
         detail_attr="link",
-        not_found_detail="Asset not found",
     )
     if not link.screenshot_storage_path:
         raise HTTPException(status_code=404, detail="Screenshot not found")
-    _ensure_asset_media_access(asset, current_user)
     return _asset_file_response(
         request=request,
         path=_resolve_and_validate_file_path(link.screenshot_storage_path),

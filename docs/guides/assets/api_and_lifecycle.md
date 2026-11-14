@@ -579,12 +579,23 @@ Current update contract:
 
 `GET /media/assets/{id}` does the following:
 
-1. load asset by id
-2. reject missing or non-file-backed assets
-3. evaluate `visibility`
+1. load asset by id; a missing or soft-deleted id returns `404`
+2. evaluate `visibility`; a caller who fails it gets `401` / `403`
+3. reject non-file-backed assets with `404`
 4. resolve the internal `storage_path`
 5. validate the resolved path stays under the upload root
 6. return `FileResponse`
+
+The subresource routes (`/thumbnail`, `/download`, `/download/audio`,
+`/download/video`, `/screenshot`) use the same order: load the asset, evaluate
+`visibility`, and only then check the asset type and the stored file. Visibility
+is evaluated before any check that depends on the asset type, `storage_path` or
+a subresource path, so a caller who may not read the asset gets the same `401` /
+`403` whatever its type or stored files. The specific `404` details (`Asset
+media not found`, `Thumbnail not found`, `Download not found`, `Screenshot not
+found`) are returned only to callers who passed the visibility check. A missing
+or soft-deleted id still returns `404` to every caller, so the existence of an
+asset id is not hidden by this order.
 
 A `storage_path` that resolves outside the upload root (for example via `..`
 segments) is rejected with `403 Access denied` rather than a raw resolution
