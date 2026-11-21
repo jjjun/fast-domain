@@ -2,8 +2,11 @@
 
 Checks the configured ``config.ai.external_auth`` bundle, the IdP metadata that
 ChatGPT depends on, and (with a base URL) the server's own metadata and
-challenge routes. It never reads or prints a token or key material. Values that
-come from a remote document are printed with ``repr``, cut to a fixed length.
+challenge routes and whether the public host forwards more than the public
+paths. It never reads or prints a token or key material. Values that come from
+a remote document are printed with ``repr``, cut to a fixed length. It prints
+the paths and status codes of the exposure probes, never a response body or a
+header value.
 
 The only requests it makes:
 
@@ -11,12 +14,18 @@ The only requests it makes:
   through the ``auth`` egress profile;
 - with ``base_url``: ``GET`` of the protected resource metadata route and an
   anonymous ``POST`` of the MCP path (plus its slash-redirect target), through a
-  plain client that is not profile-routed.
+  plain client that is not profile-routed;
+- with ``base_url`` (when the exposure check runs): anonymous ``GET`` probes of
+  paths that are not public, through the same plain client, each compared with
+  the answer of the server itself at ``local_url`` (default
+  ``http://127.0.0.1:<server_port>``), through a plain client with
+  ``trust_env=False``. Redirects are never followed.
 """
 
 from __future__ import annotations
 
 import contextlib
+import secrets
 from collections.abc import Callable
 from typing import Any
 from urllib.parse import urlsplit
@@ -25,8 +34,12 @@ import httpx
 from jwt import PyJWTError
 from jwt.algorithms import RSAAlgorithm
 
-from fast_domain.ai.api.protected_resource import metadata_path, metadata_url
-from fast_domain.ai.config import McpExternalAuthConfig
+from fast_domain.ai.api.protected_resource import (
+    metadata_path,
+    metadata_url,
+    public_paths,
+)
+from fast_domain.ai.config import McpExternalAuthConfig, _is_loopback_host
 from fast_domain.auth.ops.doctor import Diagnostic
 from fast_domain.egress.config import EGRESS_PROFILE_AUTH
 from fast_domain.egress.httpx_client import build_routed_httpx_client
@@ -48,11 +61,15 @@ def run_ai_doctor(
     base_url: str | None = None,
     idp_client: httpx.Client | None = None,
     probe_client: httpx.Client | None = None,
+    local_url: str | None = None,
+    local_client: httpx.Client | None = None,
 ) -> list[Diagnostic]:
     """Diagnose ``config.ai.external_auth`` and the IdP it points at.
 
-    ``idp_client`` and ``probe_client`` replace the default clients (tests); the
-    caller owns and closes them.
+    ``local_url`` is the URL of the server itself for the exposure check
+    (default ``http://127.0.0.1:<config.server_port>``). ``idp_client``,
+    ``probe_client`` and ``local_client`` replace the default clients (tests);
+    the caller owns and closes them.
     """
     diagnostics: list[Diagnostic] = []
     external_auth = config.ai.external_auth
@@ -63,12 +80,19 @@ def run_ai_doctor(
         _add(diagnostics, "warn", "idp", f"{_SKIPPED}: external_auth is missing or invalid")
         return diagnostics
 
+    _check_public_paths(diagnostics, external_auth)
+
     with _client(idp_client, _build_idp_client) as client:
         _check_idp(diagnostics, external_auth, client)
 
     if base_url:
-        with _client(probe_client, _build_probe_client) as client:
-            _check_base_url(diagnostics, external_auth, base_url, client)
+        with (
+            _client(probe_client, _build_probe_client) as client,
+            _client(local_client, _build_local_client) as local,
+        ):
+            _check_base_url(
+                diagnostics, config, external_auth, base_url, client, local, local_url
+            )
     return diagnostics
 
 
@@ -82,6 +106,13 @@ def _build_idp_client() -> httpx.Client:
 
 def _build_probe_client() -> httpx.Client:
     return httpx.Client(timeout=PROBE_TIMEOUT_SECONDS, follow_redirects=False)
+
+
+def _build_local_client() -> httpx.Client:
+    # trust_env=False: a loopback request must not go through an ambient proxy.
+    return httpx.Client(
+        timeout=PROBE_TIMEOUT_SECONDS, follow_redirects=False, trust_env=False
+    )
 
 
 def _client(injected: httpx.Client | None, build: Callable[[], httpx.Client]):
@@ -148,6 +179,19 @@ def _check_production_opt_in(diagnostics: list[Diagnostic], config: Any) -> None
             "exec_env is production and config.ai.allow_in_production is false; "
             "the production security check fails the MCP mount",
         )
+
+
+def _check_public_paths(
+    diagnostics: list[Diagnostic], external_auth: McpExternalAuthConfig
+) -> None:
+    mcp_path, metadata = public_paths(external_auth)
+    _add(
+        diagnostics,
+        "hint",
+        "public paths",
+        f"a forwarder in front of this server must pass exactly {mcp_path} and "
+        f"{metadata}; no other path of the server needs to be public",
+    )
 
 
 # --- IdP -----------------------------------------------------------------------
@@ -415,9 +459,12 @@ def _origin(url: str) -> str:
 
 def _check_base_url(
     diagnostics: list[Diagnostic],
+    config: Any,
     external_auth: McpExternalAuthConfig,
     base_url: str,
     client: httpx.Client,
+    local_client: httpx.Client,
+    local_url: str | None,
 ) -> None:
     try:
         parts = urlsplit(base_url)
@@ -436,6 +483,9 @@ def _check_base_url(
     _check_metadata_route(diagnostics, external_auth, base, client)
     _check_challenge(diagnostics, external_auth, base, client)
     _check_base_url_origin(diagnostics, external_auth, base)
+    _check_exposure(
+        diagnostics, config, external_auth, base, client, local_client, local_url
+    )
 
 
 def _check_metadata_route(
@@ -560,3 +610,162 @@ def _check_base_url_origin(
         f"--base-url origin {base_origin} differs from the resource origin "
         f"{resource_origin}; the probe proves the app but not the public route",
     )
+
+
+# --- exposure (--base-url) ---------------------------------------------------------
+
+
+def _is_http_url(url: str) -> bool:
+    try:
+        parts = urlsplit(url)
+        return parts.scheme in ("http", "https") and bool(parts.hostname)
+    except ValueError:
+        return False
+
+
+def _get_anonymous(client: httpx.Client, url: str) -> httpx.Response:
+    """GET ``url`` without credentials; a cookie set by an earlier probe is dropped."""
+    client.cookies.clear()
+    return client.get(url, follow_redirects=False)
+
+
+def _exposure_probes(
+    config: Any, external_auth: McpExternalAuthConfig, nonce: str
+) -> tuple[list[str], list[str]]:
+    """Return ``(other, near_misses)``: the paths to probe, none of them public.
+
+    ``other`` are paths a forwarder must not pass. ``near_misses`` are paths a
+    rule that is a prefix or a suffix match of the MCP path would pass. Paths
+    under the mount are not probed: the same guard serves them.
+    """
+    mcp_path = public_paths(external_auth)[0]
+    name = f"ai-doctor-probe-{nonce}"
+    other = [f"/{name}"]
+    segments = [segment for segment in mcp_path.split("/") if segment]
+    if len(segments) > 1:
+        other.append("/" + "/".join([*segments[:-1], name]))
+    other += [
+        url
+        for url in (config.openapi_url, config.docs_url, config.redoc_url)
+        if url
+    ]
+    near_misses = [f"{mcp_path}-{name}", f"/{name}{mcp_path}"]
+    return other, near_misses
+
+
+def _check_exposure(
+    diagnostics: list[Diagnostic],
+    config: Any,
+    external_auth: McpExternalAuthConfig,
+    base: str,
+    client: httpx.Client,
+    local_client: httpx.Client,
+    local_url: str | None,
+) -> None:
+    """Check that the public host forwards the public paths and nothing else.
+
+    A probe is forwarded when the public host answers it with the status and the
+    bytes the server itself answers at ``local_url``. The error bodies of the
+    server are static, so an unknown path answers the same bytes locally and
+    through a forwarder that passes it.
+    """
+    if local_url is None:
+        local_url = f"http://127.0.0.1:{config.server_port or '8110'}"
+    if not _is_http_url(local_url):
+        _add(
+            diagnostics,
+            "fail",
+            "local-url",
+            f"--local-url must be an absolute http(s) URL, got {_shown(local_url)}",
+        )
+        return
+    local_base = local_url.rstrip("/")
+
+    base_origin = _origin(base)
+    resource_origin = _origin(external_auth.resource)
+    if base_origin != resource_origin:
+        _add(
+            diagnostics,
+            "hint",
+            "exposure",
+            f"not checked: --base-url origin {base_origin} differs from the "
+            f"resource origin {resource_origin}, so it is not the public host",
+        )
+        return
+    if _is_loopback_host(urlsplit(base).hostname) or base_origin == _origin(local_base):
+        _add(
+            diagnostics,
+            "hint",
+            "exposure",
+            f"not checked: --base-url {base_origin} is the server itself, not a "
+            "forwarder in front of it; pass the public base URL to check exposure",
+        )
+        return
+
+    other, near_misses = _exposure_probes(config, external_auth, secrets.token_hex(8))
+    local_responses: dict[str, httpx.Response] = {}
+    for path in other + near_misses:
+        try:
+            local_responses[path] = _get_anonymous(local_client, f"{local_base}{path}")
+        except (httpx.HTTPError, httpx.InvalidURL) as exc:
+            _add(
+                diagnostics,
+                "warn",
+                "exposure",
+                f"not checked: the server is not reachable at {local_base} "
+                f"(GET {path} failed: {type(exc).__name__}); run the doctor on "
+                "the server host or pass --local-url",
+            )
+            return
+
+    usable = 0
+    forwarded_other: list[str] = []
+    forwarded_near: list[str] = []
+    for path in other + near_misses:
+        local = local_responses[path]
+        if not local.content:
+            continue
+        usable += 1
+        try:
+            public = _get_anonymous(client, f"{base}{path}")
+        except (httpx.HTTPError, httpx.InvalidURL):
+            continue
+        if public.status_code == local.status_code and public.content == local.content:
+            shown = f"{path} (HTTP {public.status_code})"
+            (forwarded_other if path in other else forwarded_near).append(shown)
+
+    mcp_path, metadata = public_paths(external_auth)
+    forwarded = ", ".join(forwarded_other + forwarded_near)
+    if forwarded_other:
+        _add(
+            diagnostics,
+            "fail",
+            "exposure",
+            f"{base} forwards more than the public paths; anonymous GET "
+            f"returned the response of the server for: {forwarded}; restrict "
+            f"the forwarder to exactly {mcp_path} and {metadata}",
+        )
+    elif forwarded_near:
+        _add(
+            diagnostics,
+            "warn",
+            "exposure",
+            f"the forwarder rule matches more than the exact MCP path {mcp_path} "
+            f"(a prefix or a suffix): {forwarded}; anchor the rule to exactly "
+            f"{mcp_path} and {metadata}",
+        )
+    elif usable:
+        _add(
+            diagnostics,
+            "ok",
+            "exposure",
+            f"{usable} other path(s) probed through {base} without getting the "
+            "response of the server",
+        )
+    else:
+        _add(
+            diagnostics,
+            "warn",
+            "exposure",
+            "not checked: the server answered every probe with an empty body",
+        )

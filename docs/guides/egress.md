@@ -41,7 +41,8 @@ egress profile at initialization.
 | MCP external IdP JWKS (`config.ai.external_auth.jwks_url`) | `auth` | Route-only | Yes, explicitly configured |
 | Auth doctor JWKS probe | None | No | Not profile-routed; follows ambient proxy env |
 | `ai.doctor` IdP requests (discovery document and `config.ai.external_auth.jwks_url`) | `auth` | Route-only | Yes, explicitly configured |
-| `ai.doctor --base-url` probes (metadata `GET`, anonymous `POST` of the MCP path) | None | No | Not profile-routed; follows ambient proxy env |
+| `ai.doctor --base-url` probes (metadata `GET`, anonymous `POST` of the MCP path, anonymous exposure probe `GET`s of paths that are not public) | None | No | Not profile-routed; follows ambient proxy env |
+| `ai.doctor --base-url` local request (anonymous `GET` of the same probe paths at the server itself, `--local-url`, default `http://127.0.0.1:<server_port>`) | None | No | No; `trust_env=False`, a loopback request ignores ambient proxy env |
 
 fast-domain passes the assets proxy to the `yt-dlp` child process itself. Do not
 set process-wide proxy variables to configure fast-domain egress: they can alter

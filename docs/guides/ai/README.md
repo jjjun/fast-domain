@@ -650,7 +650,7 @@ set. It is the counterpart of `mock_google_token_endpoint` (see the
 ### Diagnosing the setup: `ai.doctor`
 
 ```bash
-uv run invoke ai.doctor [--base-url https://<public host>] [--no-color] [--strict]
+uv run invoke ai.doctor [--base-url https://<public host>] [--local-url http://127.0.0.1:<port>] [--no-color] [--strict]
 ```
 
 A read-only diagnostic in the style of `auth.doctor`, registered through the `ai`
@@ -667,11 +667,25 @@ redirects. The discovery document is tried at
 `200` JSON object wins. Values from a remote document are printed with `repr`
 and cut; key material and tokens are never printed.
 
+`--local-url` is the URL of the server itself for the `exposure` check (default
+`http://127.0.0.1:<config.server_port>`). With `--base-url` the doctor makes
+these requests, all anonymous (no `Authorization`, redirects not followed):
+
+- the `metadata route` `GET` and the `challenge` `POST` (and its one slash
+  redirect hop) through the base URL;
+- the `exposure` probes: a `GET` of each probe path at the server itself
+  (`--local-url`, a plain client with `trust_env=False`, so a loopback request
+  never goes through an ambient proxy) and, for each probe whose local answer has
+  a body, a `GET` of the same path through the base URL. One random nonce per run
+  is part of the probe paths. Only paths and status codes are printed, never a
+  response body or a header value.
+
 | Check | Fails or warns when |
 | --- | --- |
 | `external_auth present` | FAIL: `config.ai.external_auth` is `None` |
 | `external_auth config` | FAIL: one line per problem of `McpExternalAuthConfig.validate()` |
 | `production opt-in` | WARN: production `exec_env` without `allow_in_production` |
+| `public paths` | never fails; printed for a valid bundle, with or without `--base-url`: the MCP path and the metadata path, which a forwarder in front of the server must pass and no other path needs to be public (`public_paths()` in `fast_domain.ai.api.protected_resource` is the source) |
 | `idp discovery` | FAIL: neither discovery document loads |
 | `idp issuer` | FAIL: the document `issuer` is not exactly the configured `issuer` (both are printed) |
 | `idp jwks_uri` | WARN: the document `jwks_uri` differs from the configured `jwks_url` |
@@ -684,6 +698,8 @@ and cut; key material and tokens are never printed.
 | `metadata route` (`--base-url`) | FAIL: `GET <base-url><metadata path>` is not 200, or `resource` / `authorization_servers` differ from the config |
 | `challenge` (`--base-url`) | FAIL: an anonymous `POST <base-url><path of resource>` is not 401 with a `WWW-Authenticate` that contains the expected `resource_metadata` URL. WARN: it needed one slash redirect to `<path>/` to get that `401` (the app does not redirect, so a forwarder or an older server version does) |
 | `base-url origin` (`--base-url`) | WARN: the origin differs from the origin of `resource`, so the probe proves the app but not the public route |
+| `local-url` (`--base-url`) | FAIL: `--local-url` is not an absolute http(s) URL with a host; no exposure request is sent |
+| `exposure` (`--base-url`) | FAIL: an anonymous `GET` of a path that is not public (an unknown path, a sibling of the MCP path, `openapi_url`, `docs_url`, `redoc_url`) returns the status and bytes the server itself returns; every forwarded probe path is listed. WARN: only a near miss (the MCP path plus a suffix, or a prefix before it) is forwarded, so the forwarder rule is not anchored; or the check could not run because the server is not reachable at the local URL (run the doctor on the server host or pass `--local-url`), or the server answered every probe with an empty body. HINT (not run): the origin of `--base-url` differs from the origin of `resource`, or `--base-url` is a loopback host or the local URL itself. OK: the count of probed paths that did not get the response of the server |
 
 When `external_auth` is missing or invalid, the IdP and `--base-url` checks are
 skipped with a single WARN. The statements about ChatGPT in the `idp iss
@@ -697,6 +713,24 @@ existed), the check follows exactly that one hop, against the probed origin, and
 reports `[warn]` instead of `[ok]`: a client that does not follow redirects would
 fail. Any other redirect is a failure. A forwarder in front of the server must
 pass the MCP path and the metadata path.
+
+The `exposure` check compares, for paths that are not public, what the base URL
+answers with what the server itself answers. A probe counts as forwarded when
+both the status code and the body bytes are equal; the error bodies of the
+server are static, so an unknown path gets the same bytes locally and through a
+forwarder that passes it, while a forwarder that blocks the path answers with its
+own response. Paths under the mount (`<mcp>/...`) are not probed: the same guard
+serves them. Running and configuring the forwarder stays on the deployment side;
+the doctor only reports what answers.
+
+Limits of the `exposure` check:
+
+- It proves the probed paths only, for an anonymous client. A forwarder that puts
+  its own login in front of other paths passes.
+- A forwarder that rewrites paths is covered by the unknown-path probes only.
+- A server whose error bodies differ per request is not detected by the
+  unknown-path probes. A forwarder that answers a blocked path with exactly the
+  bytes of the server is reported as forwarding.
 
 ## Safe log investigation
 

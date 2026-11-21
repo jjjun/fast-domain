@@ -149,8 +149,14 @@ setup, and the server log says why a token was rejected.
 
    It checks the bundle, the IdP discovery document (issuer, `S256`, endpoints,
    JWKS) and, through the public host, the metadata route and the `401`
-   challenge. Fix every `[fail]` before involving ChatGPT; `[warn]` lines are
-   worth reading. See [Diagnosing the setup](./README.md#diagnosing-the-setup-aidoctor).
+   challenge. The `public paths` line prints the two paths the forwarder must
+   pass, and the `exposure` check requests other paths of the server through the
+   public host and compares the answers with the server's own (the server must be
+   reachable at `http://127.0.0.1:<server_port>` from where the doctor runs, or
+   pass `--local-url`). It fails when anything else answers. Keep the warning
+   above: the doctor proves the probed paths only. Fix every `[fail]` before
+   involving ChatGPT; `[warn]` lines are worth reading. See
+   [Diagnosing the setup](./README.md#diagnosing-the-setup-aidoctor).
 5. **Create the Auth0 test API and client and the ChatGPT plugin** (the
    [Setup checklist](#setup-checklist) above).
 6. **Take the operator `user_id` from the Auth0 dashboard** and set it as

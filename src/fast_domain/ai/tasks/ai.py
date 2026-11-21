@@ -8,19 +8,26 @@ from fast_domain.invoke import task
 
 @task(
     help={
-        "base-url": "Also probe this server's metadata and challenge routes at BASE_URL",
+        "base-url": (
+            "Also probe this server's metadata and challenge routes at BASE_URL, "
+            "and check that BASE_URL forwards no other path"
+        ),
+        "local-url": (
+            "URL of the server itself for the exposure check "
+            "(default: http://127.0.0.1:<server_port>)"
+        ),
         "no-color": "Disable colored output",
         "strict": "Exit with status 1 when any check fails",
     },
 )
-def doctor(c, base_url=None, no_color=False, strict=False):
+def doctor(c, base_url=None, local_url=None, no_color=False, strict=False):
     """Diagnose the MCP external IdP setup: config, IdP metadata and server routes."""
     del c
     # Imported here: the doctor pulls in the MCP HTTP wiring (mcp extra).
     from fast_domain.ai.ops import run_ai_doctor
     from fast_domain.config import config
 
-    diagnostics = run_ai_doctor(config, base_url=base_url)
+    diagnostics = run_ai_doctor(config, base_url=base_url, local_url=local_url)
     use_color = should_use_color(color=False if no_color else None)
     for line in format_diagnostic_lines(diagnostics, color=use_color):
         print(line)
