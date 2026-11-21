@@ -910,10 +910,11 @@ the default mount keep their text. `check_ai_mcp` fails in production while
 mount and every extra mount, and lists each mount (name, path, whether
 `external_auth` is configured, `accept_admin_tokens`) in its detail.
 
-Not covered yet: `ai.doctor` for a chosen mount (it reads `config.ai.external_auth`
-only, and its `public paths` hint and `exposure` check know the default paths),
-and environment variables for mounts (`config_hooks/ai.py` stays for the default
-mount).
+`uv run invoke ai.doctor --mount <name>` runs the read-only diagnostics against one
+extra mount (see [Diagnosing the setup: `ai.doctor`](#diagnosing-the-setup-aidoctor)).
+
+Not covered yet: environment variables for mounts (`config_hooks/ai.py` stays for
+the default mount).
 
 ### Production opt-in
 
@@ -957,13 +958,26 @@ set. It is the counterpart of `mock_google_token_endpoint` (see the
 ### Diagnosing the setup: `ai.doctor`
 
 ```bash
-uv run invoke ai.doctor [--base-url https://<public host>] [--local-url http://127.0.0.1:<port>] [--no-color] [--strict]
+uv run invoke ai.doctor [--mount <name>] [--base-url https://<public host>] [--local-url http://127.0.0.1:<port>] [--no-color] [--strict]
 ```
 
 A read-only diagnostic in the style of `auth.doctor`, registered through the `ai`
 feature declaration, so it exists when `config.ai.enable` is true. It prints one
 `[ok]` / `[warn]` / `[fail]` / `[hint]` line per check; `--strict` exits with
 status 1 when any check fails. It is not exposed through the invoke API.
+
+Without `--mount` (or with `--mount default`) it checks the default mount: the
+bundle in `config.ai.external_auth`. `--mount <name>` checks one extra mount of
+`config.ai.mounts` instead, one mount per run. Every check below that reads
+`external_auth` then reads the bundle of that mount: the bundle validation, the
+IdP discovery and key set, the metadata route, the anonymous challenge, the
+`--base-url` origin and the exposure check. The MCP path is the `path` of the
+mount, not `config.ai.mount_path`. An unknown name is one `[fail]` `mount` line
+that lists the configured names (`default` and each `McpMount.name`); no other
+check runs. The first line of a `--mount` run names the mount, so pasted output
+says what it checked. The doctor makes no new kind of request for a mount: the
+IdP requests, the `--base-url` probes and the exposure probes are the ones listed
+below, with the mount's bundle and path.
 
 The IdP requests go through the `auth` egress profile with a 10 second timeout
 and no redirects. The `--base-url` probes use a plain client (not
@@ -989,10 +1003,13 @@ these requests, all anonymous (no `Authorization`, redirects not followed):
 
 | Check | Fails or warns when |
 | --- | --- |
-| `external_auth present` | FAIL: `config.ai.external_auth` is `None` |
-| `external_auth config` | FAIL: one line per problem of `McpExternalAuthConfig.validate()` |
-| `production opt-in` | WARN: production `exec_env` without `allow_in_production` |
-| `public paths` | never fails; printed for a valid bundle, with or without `--base-url`: the MCP path and the metadata path, which a forwarder in front of the server must pass and no other path needs to be public (`public_paths()` in `fast_domain.ai.api.protected_resource` is the source) |
+| `mount` | never fails, except for an unknown `--mount` name (FAIL, the only line of that run). HINT: with `--mount`, the first line, naming the mount and its path; without it, when `config.ai.mounts` is not empty, one line that names the extra mounts this run did not check and the `--mount NAME` option. Not printed without extra mounts |
+| `mount config` | printed when `config.ai.mounts` is not empty, once per run (not for an unknown `--mount` name), for every mount whatever the `--mount` choice. FAIL: one line per problem of `mount_problems()` (`fast_domain.ai.api.mounts`), the function startup uses, so a configuration the server would refuse is reported before the restart. OK: `config.ai.mounts` is valid |
+| `external_auth present` | FAIL: `config.ai.external_auth` is `None`. WARN (`--mount`): the extra mount has no `external_auth`, so it accepts fast-domain admin tokens only; the IdP and `--base-url` checks are skipped |
+| `external_auth config` | FAIL: one line per problem of `McpExternalAuthConfig.validate()` (or the value is not a `McpExternalAuthConfig`) |
+| `accept_admin_tokens` (`--mount`) | never fails; reports whether the chosen mount accepts fast-domain admin tokens next to external tokens (`McpMount.accept_admin_tokens`) |
+| `production opt-in` | WARN: production `exec_env` without `allow_in_production` (one flag for the default mount and every extra mount) |
+| `public paths` | never fails; printed for a valid bundle, with or without `--base-url`: the MCP path and the metadata path, which a forwarder in front of the server must pass and no other path needs to be public (`public_paths()` in `fast_domain.ai.api.protected_resource` is the source). The paths of the checked mount come first, then those of every other mount (default mount included) whose `resource` has the same origin, because one forwarder in front of that origin serves them all |
 | `idp discovery` | FAIL: neither discovery document loads |
 | `idp issuer` | FAIL: the document `issuer` is not exactly the configured `issuer` (both are printed) |
 | `idp jwks_uri` | WARN: the document `jwks_uri` differs from the configured `jwks_url` |
@@ -1003,10 +1020,10 @@ these requests, all anonymous (no `Authorization`, redirects not followed):
 | `idp offline_access` | WARN: `scopes_supported` lacks `offline_access` (refresh may be unavailable) |
 | `idp jwks` | FAIL: the key set at `jwks_url` does not load or has no RSA key with a `kid`; the count is reported |
 | `metadata route` (`--base-url`) | FAIL: `GET <base-url><metadata path>` is not 200, or `resource` / `authorization_servers` differ from the config |
-| `challenge` (`--base-url`) | FAIL: an anonymous `POST <base-url><path of resource>` is not 401 with a `WWW-Authenticate` that contains the expected `resource_metadata` URL. WARN: it needed one slash redirect to `<path>/` to get that `401` (the app does not redirect, so a forwarder or an older server version does) |
+| `challenge` (`--base-url`) | FAIL: an anonymous `POST <base-url><MCP path>` (the path of `resource` for the default mount, the `path` of the mount for an extra one) is not 401 with a `WWW-Authenticate` that contains the expected `resource_metadata` URL. WARN: it needed one slash redirect to `<path>/` to get that `401` (the app does not redirect, so a forwarder or an older server version does) |
 | `base-url origin` (`--base-url`) | WARN: the origin differs from the origin of `resource`, so the probe proves the app but not the public route |
 | `local-url` (`--base-url`) | FAIL: `--local-url` is not an absolute http(s) URL with a host; no exposure request is sent |
-| `exposure` (`--base-url`) | FAIL: an anonymous `GET` of a path that is not public (an unknown path, a sibling of the MCP path, `openapi_url`, `docs_url`, `redoc_url`) returns the status and bytes the server itself returns; every forwarded probe path is listed. WARN: only a near miss (the MCP path plus a suffix, or a prefix before it) is forwarded, so the forwarder rule is not anchored; or the check could not run because the server is not reachable at the local URL (run the doctor on the server host or pass `--local-url`), or the server answered every probe with an empty body. HINT (not run): the origin of `--base-url` differs from the origin of `resource`, or `--base-url` is a loopback host or the local URL itself. OK: the count of probed paths that did not get the response of the server |
+| `exposure` (`--base-url`) | FAIL: an anonymous `GET` of a path that is not public (an unknown path, a sibling of the MCP path, `openapi_url`, `docs_url`, `redoc_url`) returns the status and bytes the server itself returns; every forwarded probe path is listed, and the text says to restrict the forwarder to exactly the paths of the `public paths` line. The sibling and near-miss probes are built from the path of the checked mount; no probe path is ever a public path of any mount. WARN: only a near miss (the MCP path plus a suffix, or a prefix before it) is forwarded, so the forwarder rule is not anchored; or the check could not run because the server is not reachable at the local URL (run the doctor on the server host or pass `--local-url`), or the server answered every probe with an empty body. HINT (not run): the origin of `--base-url` differs from the origin of `resource`, or `--base-url` is a loopback host or the local URL itself. OK: the count of probed paths that did not get the response of the server |
 
 When `external_auth` is missing or invalid, the IdP and `--base-url` checks are
 skipped with a single WARN. The statements about ChatGPT in the `idp iss
@@ -1019,7 +1036,7 @@ that is the `[ok]` case of the `challenge` check. If the probe is redirected to
 existed), the check follows exactly that one hop, against the probed origin, and
 reports `[warn]` instead of `[ok]`: a client that does not follow redirects would
 fail. Any other redirect is a failure. A forwarder in front of the server must
-pass the MCP path and the metadata path.
+pass the MCP path and the metadata path of each mount it serves.
 
 The `exposure` check compares, for paths that are not public, what the base URL
 answers with what the server itself answers. A probe counts as forwarded when

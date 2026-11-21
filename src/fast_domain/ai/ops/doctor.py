@@ -8,6 +8,11 @@ a remote document are printed with ``repr``, cut to a fixed length. It prints
 the paths and status codes of the exposure probes, never a response body or a
 header value.
 
+With ``mount`` it runs the same checks against one extra mount of
+``config.ai.mounts`` (its ``external_auth`` and its path) instead of the default
+mount. ``mount_problems`` of the whole configuration is reported on every run
+that checks a mount.
+
 The only requests it makes:
 
 - the IdP discovery document (up to two URLs) and the JWKS at ``jwks_url``,
@@ -34,12 +39,14 @@ import httpx
 from jwt import PyJWTError
 from jwt.algorithms import RSAAlgorithm
 
+from fast_domain.ai.api.mounts import _is_valid_path, mount_problems
 from fast_domain.ai.api.protected_resource import (
     metadata_path,
     metadata_url,
     public_paths,
 )
-from fast_domain.ai.config import McpExternalAuthConfig, _is_loopback_host
+from fast_domain.ai.config import McpExternalAuthConfig, McpMount, _is_loopback_host
+from fast_domain.ai.principal import DEFAULT_MOUNT_NAME
 from fast_domain.auth.ops.doctor import Diagnostic
 from fast_domain.egress.config import EGRESS_PROFILE_AUTH
 from fast_domain.egress.httpx_client import build_routed_httpx_client
@@ -58,6 +65,7 @@ _SKIPPED = "idp and base-url checks skipped"
 def run_ai_doctor(
     config: Any,
     *,
+    mount: str | None = None,
     base_url: str | None = None,
     idp_client: httpx.Client | None = None,
     probe_client: httpx.Client | None = None,
@@ -66,21 +74,40 @@ def run_ai_doctor(
 ) -> list[Diagnostic]:
     """Diagnose ``config.ai.external_auth`` and the IdP it points at.
 
-    ``local_url`` is the URL of the server itself for the exposure check
-    (default ``http://127.0.0.1:<config.server_port>``). ``idp_client``,
-    ``probe_client`` and ``local_client`` replace the default clients (tests);
-    the caller owns and closes them.
+    ``mount`` is the name of an extra mount in ``config.ai.mounts``: its
+    ``external_auth`` and path are diagnosed instead. ``None`` and ``default``
+    mean the default mount. ``local_url`` is the URL of the server itself for
+    the exposure check (default ``http://127.0.0.1:<config.server_port>``).
+    ``idp_client``, ``probe_client`` and ``local_client`` replace the default
+    clients (tests); the caller owns and closes them.
     """
     diagnostics: list[Diagnostic] = []
-    external_auth = config.ai.external_auth
+    extra = None
+    if mount is not None and mount != DEFAULT_MOUNT_NAME:
+        extra = _find_mount(config, mount)
+        if extra is None:
+            _add(
+                diagnostics,
+                "fail",
+                "mount",
+                f"unknown mount {_shown(mount)}; configured mounts: "
+                + ", ".join([DEFAULT_MOUNT_NAME, *_mount_names(config)]),
+            )
+            return diagnostics
+    external_auth = config.ai.external_auth if extra is None else extra.external_auth
 
-    usable = _check_external_auth(diagnostics, config, external_auth)
+    _check_mounts(diagnostics, config, extra)
+    usable = _check_external_auth(diagnostics, config, external_auth, extra)
+    if extra is not None:
+        _check_admin_tokens(diagnostics, extra)
     _check_production_opt_in(diagnostics, config)
     if not usable:
         _add(diagnostics, "warn", "idp", f"{_SKIPPED}: external_auth is missing or invalid")
         return diagnostics
 
-    _check_public_paths(diagnostics, external_auth)
+    mcp_path = _mcp_path(external_auth, extra)
+    public_list = _public_path_list(config, external_auth, mcp_path)
+    _check_public_paths(diagnostics, public_list)
 
     with _client(idp_client, _build_idp_client) as client:
         _check_idp(diagnostics, external_auth, client)
@@ -91,7 +118,15 @@ def run_ai_doctor(
             _client(local_client, _build_local_client) as local,
         ):
             _check_base_url(
-                diagnostics, config, external_auth, base_url, client, local, local_url
+                diagnostics,
+                config,
+                external_auth,
+                base_url,
+                client,
+                local,
+                local_url,
+                mcp_path,
+                public_list,
             )
     return diagnostics
 
@@ -137,13 +172,94 @@ def _shown(value: Any) -> str:
 # --- configuration -------------------------------------------------------------
 
 
+def _find_mount(config: Any, name: str) -> McpMount | None:
+    for mount in config.ai.mounts:
+        if isinstance(mount, McpMount) and mount.name == name:
+            return mount
+    return None
+
+
+def _mount_names(config: Any) -> list[str]:
+    return [
+        mount.name
+        for mount in config.ai.mounts
+        if isinstance(mount, McpMount) and isinstance(mount.name, str) and mount.name
+    ]
+
+
+def _check_mounts(
+    diagnostics: list[Diagnostic], config: Any, extra: McpMount | None
+) -> None:
+    """Name the mount this run checks, then report ``mount_problems`` of the config."""
+    mounts = config.ai.mounts
+    if extra is not None:
+        _add(
+            diagnostics,
+            "hint",
+            "mount",
+            f"checking the extra mount {extra.name!r} (path {extra.path!r}); no "
+            "other mount is checked in this run",
+        )
+    elif _mount_names(config):
+        _add(
+            diagnostics,
+            "hint",
+            "mount",
+            "checking the default mount; extra mounts not checked: "
+            + ", ".join(_mount_names(config))
+            + "; run with --mount NAME to check one",
+        )
+    if not mounts:
+        return
+    problems = mount_problems(config)
+    if not problems:
+        _add(diagnostics, "ok", "mount config", "config.ai.mounts is valid")
+        return
+    for problem in problems:
+        _add(diagnostics, "fail", "mount config", problem)
+
+
+def _check_admin_tokens(diagnostics: list[Diagnostic], mount: McpMount) -> None:
+    accepted = mount.accept_admin_tokens
+    if accepted is True:
+        detail = "fast-domain admin tokens are accepted next to external tokens"
+    elif accepted is False:
+        detail = "fast-domain admin tokens are refused; only external tokens are accepted"
+    else:
+        detail = f"{accepted!r} is not a bool"
+    _add(
+        diagnostics,
+        "hint",
+        "accept_admin_tokens",
+        f"mount {mount.name!r} accept_admin_tokens: {detail}",
+    )
+
+
 def _check_external_auth(
     diagnostics: list[Diagnostic],
     config: Any,
     external_auth: McpExternalAuthConfig | None,
+    mount: McpMount | None = None,
 ) -> bool:
-    """Report the bundle. Return whether it is present and valid."""
+    """Report the bundle. Return whether it is present and valid.
+
+    ``mount`` is the extra mount whose bundle this is, ``None`` for the default
+    mount. An extra mount may go without a bundle (admin tokens only).
+    """
+    where = (
+        "config.ai.external_auth"
+        if mount is None
+        else f"mount {mount.name!r} external_auth"
+    )
     if external_auth is None:
+        if mount is not None:
+            _add(
+                diagnostics,
+                "warn",
+                "external_auth present",
+                f"{where} is not set; the mount accepts fast-domain admin tokens only",
+            )
+            return False
         _add(
             diagnostics,
             "fail",
@@ -152,7 +268,15 @@ def _check_external_auth(
             "FAST_DOMAIN_AI_EXTERNAL_AUTH_* variables or the downstream hook",
         )
         return False
-    _add(diagnostics, "ok", "external_auth present", "config.ai.external_auth is set")
+    _add(diagnostics, "ok", "external_auth present", f"{where} is set")
+    if not isinstance(external_auth, McpExternalAuthConfig):
+        _add(
+            diagnostics,
+            "fail",
+            "external_auth config",
+            f"{where} must be a McpExternalAuthConfig",
+        )
+        return False
 
     problems = external_auth.validate(
         auth_issuer=config.auth.access_token_issuer,
@@ -181,16 +305,59 @@ def _check_production_opt_in(diagnostics: list[Diagnostic], config: Any) -> None
         )
 
 
-def _check_public_paths(
-    diagnostics: list[Diagnostic], external_auth: McpExternalAuthConfig
-) -> None:
-    mcp_path, metadata = public_paths(external_auth)
+def _mcp_path(external_auth: McpExternalAuthConfig, mount: McpMount | None) -> str:
+    """MCP path of a mount: its own ``path``, or the path of ``resource`` (default mount)."""
+    if mount is not None and _is_valid_path(mount.path):
+        return mount.path.rstrip("/")
+    return public_paths(external_auth)[0]
+
+
+def _public_path_list(
+    config: Any, external_auth: McpExternalAuthConfig, mcp_path: str
+) -> list[str]:
+    """Paths a forwarder in front of the checked mount may pass.
+
+    The MCP path and the metadata path of the checked mount come first, then
+    those of every other mount (the default mount included) whose ``resource``
+    has the same origin: one forwarder in front of that origin serves them all.
+    """
+    origin = _origin(external_auth.resource)
+    paths = [mcp_path, metadata_path(external_auth)]
+    candidates = [(config.ai.external_auth, None)]
+    candidates += [
+        (mount.external_auth, mount)
+        for mount in config.ai.mounts
+        if isinstance(mount, McpMount)
+    ]
+    for other_auth, other_mount in candidates:
+        if other_auth is external_auth or not isinstance(
+            other_auth, McpExternalAuthConfig
+        ):
+            continue
+        if not isinstance(other_auth.resource, str):
+            continue
+        try:
+            other_origin = _origin(other_auth.resource)
+        except ValueError:
+            continue
+        other_path = _mcp_path(other_auth, other_mount)
+        if other_origin == origin and other_path.strip("/"):
+            paths += [other_path, metadata_path(other_auth)]
+    return list(dict.fromkeys(paths))
+
+
+def _join_paths(paths: list[str]) -> str:
+    """``a and b``, or ``a, b and c`` for more paths."""
+    return f"{', '.join(paths[:-1])} and {paths[-1]}"
+
+
+def _check_public_paths(diagnostics: list[Diagnostic], public_list: list[str]) -> None:
     _add(
         diagnostics,
         "hint",
         "public paths",
-        f"a forwarder in front of this server must pass exactly {mcp_path} and "
-        f"{metadata}; no other path of the server needs to be public",
+        f"a forwarder in front of this server must pass exactly {_join_paths(public_list)}; "
+        "no other path of the server needs to be public",
     )
 
 
@@ -465,6 +632,8 @@ def _check_base_url(
     client: httpx.Client,
     local_client: httpx.Client,
     local_url: str | None,
+    mcp_path: str,
+    public_list: list[str],
 ) -> None:
     try:
         parts = urlsplit(base_url)
@@ -481,10 +650,18 @@ def _check_base_url(
         return
     base = base_url.rstrip("/")
     _check_metadata_route(diagnostics, external_auth, base, client)
-    _check_challenge(diagnostics, external_auth, base, client)
+    _check_challenge(diagnostics, external_auth, base, client, mcp_path)
     _check_base_url_origin(diagnostics, external_auth, base)
     _check_exposure(
-        diagnostics, config, external_auth, base, client, local_client, local_url
+        diagnostics,
+        config,
+        external_auth,
+        base,
+        client,
+        local_client,
+        local_url,
+        mcp_path,
+        public_list,
     )
 
 
@@ -543,8 +720,8 @@ def _check_challenge(
     external_auth: McpExternalAuthConfig,
     base: str,
     client: httpx.Client,
+    path: str,
 ) -> None:
-    path = urlsplit(external_auth.resource).path
     url = f"{base}{path}"
     expected = f'resource_metadata="{metadata_url(external_auth)}"'
     redirected = False
@@ -630,15 +807,15 @@ def _get_anonymous(client: httpx.Client, url: str) -> httpx.Response:
 
 
 def _exposure_probes(
-    config: Any, external_auth: McpExternalAuthConfig, nonce: str
+    config: Any, mcp_path: str, nonce: str
 ) -> tuple[list[str], list[str]]:
     """Return ``(other, near_misses)``: the paths to probe, none of them public.
 
     ``other`` are paths a forwarder must not pass. ``near_misses`` are paths a
-    rule that is a prefix or a suffix match of the MCP path would pass. Paths
-    under the mount are not probed: the same guard serves them.
+    rule that is a prefix or a suffix match of the MCP path (of the mount being
+    checked) would pass. Paths under a mount are not probed: the same guard
+    serves them.
     """
-    mcp_path = public_paths(external_auth)[0]
     name = f"ai-doctor-probe-{nonce}"
     other = [f"/{name}"]
     segments = [segment for segment in mcp_path.split("/") if segment]
@@ -661,6 +838,8 @@ def _check_exposure(
     client: httpx.Client,
     local_client: httpx.Client,
     local_url: str | None,
+    mcp_path: str,
+    public_list: list[str],
 ) -> None:
     """Check that the public host forwards the public paths and nothing else.
 
@@ -702,7 +881,7 @@ def _check_exposure(
         )
         return
 
-    other, near_misses = _exposure_probes(config, external_auth, secrets.token_hex(8))
+    other, near_misses = _exposure_probes(config, mcp_path, secrets.token_hex(8))
     local_responses: dict[str, httpx.Response] = {}
     for path in other + near_misses:
         try:
@@ -734,7 +913,6 @@ def _check_exposure(
             shown = f"{path} (HTTP {public.status_code})"
             (forwarded_other if path in other else forwarded_near).append(shown)
 
-    mcp_path, metadata = public_paths(external_auth)
     forwarded = ", ".join(forwarded_other + forwarded_near)
     if forwarded_other:
         _add(
@@ -743,7 +921,7 @@ def _check_exposure(
             "exposure",
             f"{base} forwards more than the public paths; anonymous GET "
             f"returned the response of the server for: {forwarded}; restrict "
-            f"the forwarder to exactly {mcp_path} and {metadata}",
+            f"the forwarder to exactly {_join_paths(public_list)}",
         )
     elif forwarded_near:
         _add(
@@ -752,7 +930,7 @@ def _check_exposure(
             "exposure",
             f"the forwarder rule matches more than the exact MCP path {mcp_path} "
             f"(a prefix or a suffix): {forwarded}; anchor the rule to exactly "
-            f"{mcp_path} and {metadata}",
+            f"{_join_paths(public_list)}",
         )
     elif usable:
         _add(

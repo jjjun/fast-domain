@@ -40,7 +40,7 @@ egress profile at initialization.
 | Google OAuth token exchange and JWKS | `auth` | Route-only | Yes, explicitly configured |
 | MCP external IdP JWKS (`config.ai.external_auth.jwks_url`) | `auth` | Route-only | Yes, explicitly configured |
 | Auth doctor JWKS probe | None | No | Not profile-routed; follows ambient proxy env |
-| `ai.doctor` IdP requests (discovery document and `config.ai.external_auth.jwks_url`) | `auth` | Route-only | Yes, explicitly configured |
+| `ai.doctor` IdP requests (discovery document and `config.ai.external_auth.jwks_url`, or the `external_auth` of the mount chosen with `--mount`) | `auth` | Route-only | Yes, explicitly configured |
 | `ai.doctor --base-url` probes (metadata `GET`, anonymous `POST` of the MCP path, anonymous exposure probe `GET`s of paths that are not public) | None | No | Not profile-routed; follows ambient proxy env |
 | `ai.doctor --base-url` local request (anonymous `GET` of the same probe paths at the server itself, `--local-url`, default `http://127.0.0.1:<server_port>`) | None | No | No; `trust_env=False`, a loopback request ignores ambient proxy env |
 
