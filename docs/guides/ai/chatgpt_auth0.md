@@ -283,10 +283,11 @@ checks the setup, and the server log says why a token was rejected.
   default "Client Secret (Post)".
 - The Auth0 access tokens were accepted by the guard on every call; none was
   rejected.
-- Both ChatGPT sessions that were seen (creating the plugin, and one tool run)
-  started with one `POST` of the MCP path that the MCP transport answered with
-  `400`, followed by `initialize` (`200`), `notifications/initialized` (`202`)
-  and the actual request (`200`). The plugin and the tool run were not affected.
+- Under `mcp` 1.x, both ChatGPT sessions that were seen (creating the plugin, and
+  one tool run) started with one `POST` of the MCP path that the MCP transport
+  answered with `400`, followed by `initialize` (`200`),
+  `notifications/initialized` (`202`) and the actual request (`200`). The plugin
+  and the tool run were not affected.
   The server log line added for this (see
   [Transport error log lines](README.md#transport-error-log-lines)) named the
   cause on the second test: ChatGPT probes `server/discover` with
@@ -295,9 +296,16 @@ checks the setup, and the server log says why a token was rejected.
   `400 Unsupported protocol version: 2026-07-28`; ChatGPT then fell back to
   `initialize`, which costs one extra round trip per session. The server now runs
   `mcp` 2.x and answers the probe itself (`200`, `supportedVersions` with
-  `2026-07-28`), and still serves `initialize` clients. A live ChatGPT check of
-  this is still pending: until it is done, record whether the `400` is gone from
-  the first request of a session.
+  `2026-07-28`), and still serves `initialize` clients.
+- With `mcp` 2.x the `400` is gone. One tool run from ChatGPT (same plugin and
+  tenant, later on 2026-11-22) was three `POST`s of the MCP path, all answered
+  `200`: no `400`, no `202`, and no `MCP transport answered` log line. The token
+  was accepted on each request and the tool result reached ChatGPT. The server
+  does not log the method of a successful request, so the rest is inferred:
+  `202` is the answer to `notifications/initialized`, and its absence means
+  ChatGPT did not fall back to the `initialize` handshake. ChatGPT sent the
+  stored token on the first request of this run, without an anonymous request
+  before it.
 
 ## Not verified
 
@@ -305,7 +313,8 @@ checks the setup, and the server log says why a token was rejected.
 - Whether ChatGPT requests `offline_access` on its own, and how it refreshes
   after the access token expires.
 - The CIMD client path.
-- Whether ChatGPT, after the `mcp` 2.x upgrade, starts a session with the
-  answered `server/discover` and no longer falls back to `initialize`.
+- Which methods ChatGPT sends in a session against `mcp` 2.x (only the status
+  codes were seen), and the request sequence when a plugin is created against
+  `mcp` 2.x (only a tool run was checked).
 - Whether the Auth0 settings used stay available after the tenant's trial of
   paid features ends (the test tenant was in its trial period).
