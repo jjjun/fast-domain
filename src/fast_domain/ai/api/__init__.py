@@ -11,9 +11,13 @@ Responsibilities (performed once at app startup via ``ai_lifespan``):
    ``config.ai.mount_path`` and serve the exact path through the same guard.
 4. When ``config.ai.external_auth`` is set, validate it, give it to the guard
    and publish the RFC 9728 protected resource metadata route.
+5. Validate ``config.ai.mounts`` and register each extra mount behind its own
+   guard (``api/mounts.py``). The mount's ``app_factory`` runs at startup, in
+   ``ai_lifespan``.
 
 The session manager task group is owned by ``server.mcp_session_lifespan``,
-which this lifespan wraps.
+which this lifespan wraps. The lifespans of the extra mounts are entered after
+it and left in reverse order.
 """
 
 from __future__ import annotations
@@ -26,6 +30,12 @@ from starlette.routing import Mount
 
 from fast_domain import get_fast_domain_logger
 from fast_domain.ai.api.auth_guard import AuthGuardASGIApp
+from fast_domain.ai.api.mounts import (
+    build_extra_mounts,
+    mount_extra_app,
+    start_extra_mounts,
+    validate_mounts,
+)
 from fast_domain.ai.api.protected_resource import register_metadata_route
 from fast_domain.ai.config import McpExternalAuthConfig
 from fast_domain.ai.server import handle_streamable_http, mcp_session_lifespan
@@ -106,24 +116,38 @@ def setup_ai_feature(app: Any, cfg: Any | None = None) -> None:
     external_auth = cfg.ai.external_auth
     if external_auth is not None:
         validate_external_auth(cfg, external_auth)
+    validate_mounts(cfg)
     register_ai_tools(cfg)
     mount_ai_app(app, cfg, external_auth)
     if external_auth is not None:
         register_metadata_route(app, external_auth)
+    for mount in cfg.ai.mounts:
+        mount_extra_app(app, mount)
 
 
 @contextlib.asynccontextmanager
 async def ai_lifespan(app: Any) -> AsyncIterator[None]:
-    """App lifespan for the ai feature: setup, then run the MCP session manager."""
+    """App lifespan for the ai feature.
+
+    Setup, then run the factory of every extra mount (before anything starts, so
+    a failing factory is a plain ``RuntimeError``), then run the MCP session
+    manager and the lifespan of every extra mount. They are left in reverse
+    order on shutdown.
+    """
     setup_ai_feature(app, config)
-    async with mcp_session_lifespan(app):
+    built = build_extra_mounts(config)
+    async with contextlib.AsyncExitStack() as stack:
+        await stack.enter_async_context(mcp_session_lifespan(app))
+        await start_extra_mounts(app, built, stack)
         yield
 
 
 __all__ = [
     "ai_lifespan",
     "mount_ai_app",
+    "mount_extra_app",
     "register_ai_tools",
     "setup_ai_feature",
     "validate_external_auth",
+    "validate_mounts",
 ]

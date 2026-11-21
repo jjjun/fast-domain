@@ -9,7 +9,7 @@ from repom.config import RepomConfig
 from repom.postgres.config import PgAdminConfig, PostgresConfig
 from repom.redis.config import RedisConfig
 
-from fast_domain.ai.config import AiConfig, McpExternalAuthConfig
+from fast_domain.ai.config import AiConfig, McpExternalAuthConfig, McpMount
 from fast_domain.arq.config import ArqConfig
 from fast_domain.assets.config import AssetConfig
 from fast_domain.auth.config import AuthConfig, GoogleSignupProfile, TenantMount
@@ -174,6 +174,71 @@ def test_ai_mcp_check_passes_with_the_production_opt_in(
     assert [result.status for result in results] == ["PASS"]
     assert "/internal-mcp" in results[0].detail
     assert expected in results[0].detail
+
+
+def _extra_mounts():
+    return [
+        McpMount(
+            name="takamine",
+            path="/stores/takamine/mcp",
+            app_factory="domains.rakuten.mcp.server:create_mount",
+            external_auth=McpExternalAuthConfig(),
+            accept_admin_tokens=False,
+        ),
+        McpMount(
+            name="ginza",
+            path="/stores/ginza/mcp",
+            app_factory="domains.rakuten.mcp.server:create_mount",
+        ),
+    ]
+
+
+def test_ai_mcp_check_lists_every_mount_when_the_production_opt_in_passes(
+    monkeypatch,
+):
+    _set_ai_config(
+        monkeypatch,
+        AiConfig(
+            enable=True,
+            allow_in_production=True,
+            mount_path="/internal-mcp",
+            mounts=_extra_mounts(),
+        ),
+    )
+
+    results = check_ai_mcp(_context())
+
+    assert [result.status for result in results] == ["PASS"]
+    assert results[0].detail == (
+        "config.ai.allow_in_production=True; mount_path='/internal-mcp'; "
+        "external_auth not configured; mounts=["
+        "'takamine' path='/stores/takamine/mcp' external_auth configured "
+        "accept_admin_tokens=False, "
+        "'ginza' path='/stores/ginza/mcp' external_auth not configured "
+        "accept_admin_tokens=True]"
+    )
+
+
+def test_ai_mcp_check_lists_every_mount_when_it_fails(monkeypatch):
+    _set_ai_config(
+        monkeypatch,
+        AiConfig(enable=True, mount_path="/internal-mcp", mounts=_extra_mounts()),
+    )
+
+    results = check_ai_mcp(_context())
+
+    assert [result.status for result in results] == ["FAIL"]
+    assert results[0].detail.startswith(
+        "config.ai.enable=True; mount_path='/internal-mcp'; mounts=["
+    )
+    assert "'takamine'" in results[0].detail
+    assert "'ginza'" in results[0].detail
+
+
+def test_ai_mcp_check_does_not_mention_mounts_when_there_are_none(monkeypatch):
+    _set_ai_config(monkeypatch, AiConfig(enable=True, allow_in_production=True))
+
+    assert "mounts" not in check_ai_mcp(_context())[0].detail
 
 
 def test_ai_mcp_check_is_a_no_op_outside_production_with_the_opt_in(monkeypatch):

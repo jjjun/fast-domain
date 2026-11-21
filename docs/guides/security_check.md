@@ -203,7 +203,7 @@ Result: 5 PASS / 1 WARN / 0 FAIL
 | `check_production_database_backend` (`checks.repom`) | 本番の `repom.config.config.db_type` が `postgres` (PostgreSQL) であること。本番以外は `WARN` | `WARN` |
 | `check_pgadmin` (`checks.repom`) | pgAdmin container が無効であること、pgAdmin の password が既定でないこと | 実行しない |
 | `check_redis` (`checks.repom`) | Redis に password が設定されていること (空または空白のみは未設定として `WARN`、弱い既定値は `FAIL`) | 実行しない |
-| `check_ai_mcp` (`checks.ai`) | `config.ai.enable` が `False` であること。`True` でも `config.ai.allow_in_production=True` の明示的な opt-in があれば `PASS` とし、detail に mount path と `external_auth` を設定済みかを出す (`allow_in_production` は report の判定だけを変え、起動の挙動は変えない。[AI Guide](./ai/README.md#external-idp-auth) を参照) | 実行しない |
+| `check_ai_mcp` (`checks.ai`) | `config.ai.enable` が `False` であること。`True` でも `config.ai.allow_in_production=True` の明示的な opt-in があれば `PASS` とし、detail に mount path と `external_auth` を設定済みかを出す。`config.ai.mounts` の追加 mount もすべて対象で、各 mount (name / path / `external_auth` の有無 / `accept_admin_tokens`) を detail に列挙する (`allow_in_production` は report の判定だけを変え、起動の挙動は変えない。[AI Guide](./ai/README.md#external-idp-auth) を参照) | 実行しない |
 | `check_auth_production_safety` (`checks.auth`) | `config.auth.validate_production_safety()` が通ること | 実行する |
 | `check_auth_key_files` (`checks.auth`) | RS* 鍵ファイルと `token-secret.key` の配置・権限 ([Auth Guide](./auth/README.md) を参照) | 実行する |
 | `check_auth_tenant_mounts` (`checks.auth`) | tenant mount 間で cookie 名や audience などが重複しないこと (本番以外の違反は `WARN`、本番は `FAIL`) | 実行する |

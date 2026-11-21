@@ -13,7 +13,8 @@ from __future__ import annotations
 import json
 import re
 
-from fast_domain.ai.api.auth_guard import _loggable, logger
+from fast_domain.ai.api.auth_guard import _log_info, _loggable, logger
+from fast_domain.ai.principal import DEFAULT_MOUNT_NAME, get_mcp_principal
 
 # Request body bytes copied for the label. The app still reads every byte.
 MAX_REQUEST_BODY_BYTES = 65536
@@ -138,10 +139,23 @@ def _header(scope, name: bytes) -> str | None:
     return None
 
 
+def _extra_mount_name(scope) -> str | None:
+    """Name of the extra mount that served ``scope``; ``None`` for the default mount.
+
+    Read from the principal the guard stores before it calls the app. The line
+    of an extra mount ends with ``mount=<name>``.
+    """
+    principal = get_mcp_principal(scope)
+    if principal is None or principal.mount == DEFAULT_MOUNT_NAME:
+        return None
+    return principal.mount
+
+
 def _log_transport_error(scope, status: int, rpc: str, detail: str) -> None:
     # The session id value is never logged, only whether the header was sent.
     session_id = "present" if _header(scope, b"mcp-session-id") is not None else "absent"
-    logger.info(
+    _log_info(
+        _extra_mount_name(scope),
         "MCP transport answered %s to %s: %s; protocol_version=%s, accept=%s, "
         "content_type=%s, session_id=%s",
         status,

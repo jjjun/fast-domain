@@ -26,6 +26,7 @@ class AiConfig:
     expose_builtin_error_log_tools: bool = True
     external_auth: McpExternalAuthConfig | None = None
     allow_in_production: bool = False
+    mounts: list[McpMount] = field(default_factory=list)
 ```
 
 | フィールド | 意味 |
@@ -37,7 +38,8 @@ class AiConfig:
 | `expose_builtin_task_log_tools` | 組み込みのタスクログツールを登録するか |
 | `expose_builtin_error_log_tools` | 組み込みのエラーログツールを登録するか。`config.errorlog.enable` も真のときだけ登録される |
 | `external_auth` | 外部 IdP の access token を HTTP mount で受け付ける設定（`McpExternalAuthConfig`）。既定の `None` では挙動は何も変わらない。[External IdP auth](#external-idp-auth) 参照 |
-| `allow_in_production` | 本番で HTTP mount を有効にする明示的な opt-in。`check_ai_mcp` の判定だけを変え、起動の挙動は変えない（[Security Check Guide](../security_check.md) 参照） |
+| `allow_in_production` | 本番で HTTP mount を有効にする明示的な opt-in。`check_ai_mcp` の判定だけを変え、起動の挙動は変えない（[Security Check Guide](../security_check.md) 参照）。`mounts` の全 mount にも及ぶ |
+| `mounts` | `mount_path` の mount とは別に、下流が自分で組み立てる MCP mount（`McpMount`）の一覧。各 mount は自分の `external_auth` と `app_factory` を持つ。既定の空リストでは何も変わらない。[Extra MCP mounts](#extra-mcp-mounts) 参照 |
 
 `config.ai.enable = True` のとき、`config.get_router_paths()` に
 `fast_domain.ai.api` が含まれ、アプリ起動時の lifecycle hook
@@ -51,13 +53,18 @@ class AiConfig:
 3. `tool_packages` の各パッケージを import して下流ツールを登録
 4. auth でガードした MCP ASGI アプリを `mount_path` に mount。`external_auth` が
    設定されていれば、protected resource metadata の route も登録する
-5. MCP セッションマネージャ（streamable HTTP のタスクグループ）を起動
+5. `mounts` が空でなければ、全 mount をまとめて検証し（不正なら起動を失敗させる）、各 mount を
+   自分のガードで mount する
+6. 各 mount の `app_factory` を全て呼ぶ（失敗した時点で起動を失敗させる。まだ何も起動していない）
+7. MCP セッションマネージャ（streamable HTTP のタスクグループ）を起動し、続けて各 mount の
+   lifespan に入る（終了時は逆順に抜ける）
 
 ## アーキテクチャ
 
 ```
 fast_domain/ai/
-├── config.py            # AiConfig
+├── config.py            # AiConfig, McpExternalAuthConfig, McpMount
+├── principal.py         # McpPrincipal（ガードがマウント先アプリへ渡す呼び出し元）
 ├── registry.py          # @mcp_tool デコレータ + モジュールレベルのレジストリ
 ├── server.py            # transport 非依存の MCP server 構築 + streamable HTTP ASGI/session
 ├── stdio.py             # ローカル専用のスタンドアロン stdio runner
@@ -65,6 +72,7 @@ fast_domain/ai/
 │   ├── __init__.py      # ツール登録 + mount + ai_lifespan のオーケストレーション
 │   ├── auth_guard.py    # mount に REST 同等の auth を適用する ASGI ガード（HTTP mount 専用）
 │   ├── external_auth.py # 外部 IdP の JWT access token 検証（PyJWT、HTTP 経路から遅延 import）
+│   ├── mounts.py        # 追加 mount の検証・factory の呼び出し・登録（`config.ai.mounts`）
 │   └── protected_resource.py # RFC 9728 metadata route と WWW-Authenticate の組み立て
 └── tools/
     ├── task_logs.py     # 組み込みの読み取り専用タスクログツール
@@ -579,7 +587,9 @@ What is **not** verified or used: roles, permissions, email, `azp` and any other
 claim. The principal is not mapped to a fast-domain user, no `auth_users` row is
 read or written, and tools receive no caller information. External IdP tokens
 are accepted by the MCP guard only: a REST route such as `GET /auth/me` rejects
-them with `401`.
+them with `401`. (The registry tools stay that way. A server that an extra mount
+builds itself reads the verified issuer and subject from the request, see
+[The principal](#the-principal).)
 
 The shared JWKS cache (`fast_domain/auth/jwks_cache.py`, also used by Google
 sign-in) fetches through the `auth` egress profile ([Egress Guide](../egress.md))
@@ -643,6 +653,12 @@ Rules:
   characters; a newline in a value is escaped and cannot forge a log line.
 - Never logged: the token, any claim of an unverified token (the unverified
   `iss` is not printed either), a raw claim set, and PyJWT exception text.
+- The lines of an extra mount (`config.ai.mounts`) end with ` mount=<name>`, for
+  example `MCP external token accepted: iss=... sub=... mount=takamine`. The two
+  `MCP bearer token rejected` lines say "this mount" instead of
+  `config.ai.external_auth.issuer`, and a mount with `accept_admin_tokens=False`
+  says that it accepts external tokens only. The lines of the default mount keep
+  their text.
 
 ### Transport error log lines
 
@@ -684,16 +700,228 @@ cut to 200 characters. Never logged: request `params`, ids, the value of
 Everything that authenticates one MCP mount is carried by one
 `McpExternalAuthConfig` instance. The guard, the verifier and the metadata
 endpoint receive it as an argument from `setup_ai_feature`; they never read
-`config.ai.external_auth` themselves. Today exactly one bundle is built from
-`config.ai`; per-tenant MCP mounts, each with its own bundle, are a planned
-follow-up.
+`config.ai.external_auth` themselves. The default mount uses the bundle in
+`config.ai.external_auth`; every extra mount in `config.ai.mounts` carries its
+own (see [Extra MCP mounts](#extra-mcp-mounts)).
+
+### Extra MCP mounts
+
+One process can serve several MCP entries, each with its own URL, token audience,
+list of allowed people and server (instructions, resources, tool annotations, a
+lifespan that owns a client). `config.ai.mounts` lists them next to the default
+mount at `config.ai.mount_path`. fast-domain keeps what it is good at (the guard,
+the token verification, the metadata route and the checks); the downstream
+application builds the MCP server of each mount itself, through `app_factory`.
+
+With `config.ai.mounts` empty (the default) nothing changes: same routes, status
+codes, headers and log lines. There is no switch to turn the default mount off.
+
+```python
+from fast_domain.ai.config import McpExternalAuthConfig, McpMount
+
+def hook_config(config):
+    config.ai.enable = True
+    config.ai.allow_in_production = True
+    config.ai.mounts = [
+        McpMount(
+            name="takamine",
+            path="/stores/takamine/mcp",
+            external_auth=McpExternalAuthConfig(
+                issuer="https://tenant.example.auth0.com/",
+                jwks_url="https://tenant.example.auth0.com/.well-known/jwks.json",
+                resource="https://api.example.com/stores/takamine/mcp",
+                allowed_subjects=["auth0|0123456789abcdef"],
+            ),
+            app_factory="domains.rakuten.mcp.server:create_mount",
+            accept_admin_tokens=False,
+            params={"store": "takamine"},
+        ),
+    ]
+    return config
+```
+
+| `McpMount` field | Meaning |
+| --- | --- |
+| `name` | Required. Unique; appears in logs, checks and the principal. `default` is reserved for the default mount. |
+| `path` | Required. Where the mount is served, for example `/stores/takamine/mcp`. Starts with `/`, is not `/`, has no whitespace, `?`, `#`, `{` or `}`. Compared without a trailing slash. |
+| `app_factory` | Required. `"package.module:function"`, see the factory contract below. There is no `tool_packages` here: the tool registry is process-wide and stays with the default mount. |
+| `external_auth` | The mount's own `McpExternalAuthConfig` bundle. `None` means only fast-domain admin tokens are accepted. |
+| `accept_admin_tokens` | Default `True`. `False` accepts an external token for this mount's bundle and nothing else; it requires `external_auth`. |
+| `params` | Free `dict[str, str]` for the factory (for example the shop URL). |
+
+Like the default mount, each mount is registered twice: as a Starlette mount
+(`<path>/...`) and as a route for the exact path (every HTTP method), both behind
+the same guard, so `POST <path>` is answered without a redirect. When the mount
+has `external_auth`, its metadata route is `/.well-known/oauth-protected-resource`
+followed by the path of `resource` (RFC 9728 section 3.1), and its challenge
+points at it.
+
+#### Factory contract
+
+`app_factory` is called exactly once per application startup, with the
+`McpMount`, and returns a pair:
+
+```python
+def create_mount(mount: McpMount) -> tuple[ASGIApp, AsyncContextManager[Any]]: ...
+```
+
+- The first item is an ASGI callable `(scope, receive, send)`; the second is an
+  async context manager that runs for the lifetime of the app (the session
+  manager's task group, a client, ...).
+- `ai_lifespan` calls the factories of all mounts before anything starts, so an
+  import error, a call error or a wrong return shape fails startup with a
+  `RuntimeError` that names the mount and leaves nothing running. It then starts
+  the default session manager, enters the context managers in the order of
+  `config.ai.mounts` and leaves them in reverse order on shutdown
+  (`contextlib.AsyncExitStack`). A mount answers `503` until its context manager
+  has been entered and again after it is left. If the application starts a second
+  time, the factories run again (a session manager can be `run()` only once).
+- The factory is a plain function, not a coroutine function. It runs at startup
+  only; the setup of the application (`setup_ai_feature`) registers the guard
+  without calling it.
+- **The ASGI callable must not route by path.** The guard is registered twice
+  per mount and the exact-path route does not move the mount prefix into
+  `root_path`, so a Starlette sub-app would not match its own route. Do not
+  return the result of `MCPServer.streamable_http_app()` as the callable either:
+  it defaults to `host="127.0.0.1"`, which turns DNS rebinding protection on with
+  loopback-only `allowed_hosts` (a request that carries the public host name gets
+  `421`), and the lifespan of a mounted sub-app is not run by its parent.
+- `app_factory` is trusted configuration, not input: it may be any importable
+  module (it is not limited to `config.allowed_package_prefixes`).
+
+Recipe for a server built with `mcp.server.mcpserver.MCPServer`: use the session
+manager's `handle_request` as the callable and its `run()` as the context
+manager, with explicit transport security settings. This is the recipe that
+`tests/integration_tests/ai/test_extra_mounts.py` runs
+(`tests/fixtures/ai_mount_factories.py:create_mcpserver_mount`):
+
+```python
+from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.transport_security import TransportSecuritySettings
+
+from fast_domain.ai import get_mcp_principal
+from fast_domain.ai.config import McpMount
+
+
+def create_mount(mount: McpMount):
+    server = MCPServer(
+        f"shop-{mount.params['store']}",
+        instructions="What this shop's tools do",
+        lifespan=shop_lifespan,  # optional: owns the shop's client
+    )
+
+    @server.tool()
+    def save_page(ctx: Context) -> str:
+        principal = get_mcp_principal(ctx.request_context.request.scope)
+        ...
+
+    # Builds ``server.session_manager``; the returned Starlette app is not used.
+    server.streamable_http_app(
+        stateless_http=True,
+        json_response=True,
+        transport_security=TransportSecuritySettings(
+            enable_dns_rebinding_protection=False
+        ),
+    )
+    manager = server.session_manager
+    return manager.handle_request, manager.run()
+```
+
+- `MCPServer.session_manager` exists only after `streamable_http_app()` was
+  called, and `streamable_http_app()` is the call that fixes the transport
+  settings.
+- `enable_dns_rebinding_protection=False` matches the default mount (it runs
+  without Host checks): the guard authenticates every request and the Host is
+  the public name. To restrict it anyway, pass
+  `allowed_hosts=[...]` and `allowed_origins=[...]` instead.
+- `manager.run()` enters the server's `lifespan`, so the downstream lifespan runs
+  with the app.
+
+#### Guard
+
+Each mount uses `AuthGuardASGIApp` with that mount's bundle; the audience check
+is the wall between mounts. With two mounts, a token whose `aud` is mount A's
+resource gets `401` at mount B, and a token for mount B whose subject is listed
+only for A gets `403` at B. The JWKS cache is keyed by URL, so mounts that use
+the same IdP share one key set.
+
+With `accept_admin_tokens=False` a request is authorized only by an external
+token for this mount's bundle. Anything else (no credential, a fast-domain admin
+token, a cookie) gets `401` `{"detail": "Authentication required"}` with this
+mount's challenge, and is never passed to `resolve_stream_auth_user`. An external
+token that fails verification gets the same responses as on the default mount.
+With `accept_admin_tokens=True` (the default) the guard behaves as the default
+mount does, including `403` for a fast-domain user without the admin role.
+
+#### Startup validation
+
+`setup_ai_feature` validates `config.ai.mounts` in every environment, after
+`config.ai.external_auth` and before it mounts anything, and raises
+`RuntimeError("Invalid config.ai.mounts: ...")` listing every problem. A message
+that involves two mounts names both (a mount with a duplicate name also shows its
+index in the list):
+
+- `name` is a non-empty string, unique, and not `default`.
+- `path` is valid (see the table) and no `path` equals, or is a path-segment
+  prefix of, another mount's `path` or `config.ai.mount_path`, in both
+  directions. `/stores/a/mcp2` is not under `/stores/a/mcp`; `/stores` is.
+- `app_factory` has the shape `package.module:function` (importing it is left to
+  startup).
+- `params` maps strings to strings, `accept_admin_tokens` is a bool, and
+  `accept_admin_tokens=False` has an `external_auth`.
+- Every bundle passes `McpExternalAuthConfig.validate()` (problems are listed
+  under the mount's name), and the path of its `resource` equals the mount `path`
+  (a trailing slash does not matter).
+- Across all bundles, including `config.ai.external_auth`, the `resource` values
+  are pairwise different and so are the metadata route paths. Two resources on
+  different hosts with the same path would otherwise register the same route.
+
+#### The principal
+
+After a request is authenticated, the guard stores a frozen
+`fast_domain.ai.McpPrincipal` in `scope["state"]["mcp_principal"]` before it calls
+the mounted app. It does so on the default mount too.
+
+| Field | External token | Admin token |
+| --- | --- | --- |
+| `kind` | `"external"` | `"admin"` |
+| `issuer` | the mount's `external_auth.issuer` | `config.auth.access_token_issuer` (may be `None`) |
+| `subject` | the verified `sub` | the user id as a string |
+| `mount` | `McpMount.name` | `McpMount.name` |
+
+`mount` is `"default"` for the mount at `config.ai.mount_path`. No `auth_users`
+row is read or written for an external principal.
+
+The MCP SDK passes the HTTP request to a handler (`ServerRequestContext.request`,
+`ctx.request_context.request` in an `MCPServer` tool), so a tool or a server reads
+the principal with `get_mcp_principal(request.scope)` to write an audit record or
+to show tools per person. The scope is used on purpose: whether a context
+variable reaches the handler depends on which task the session manager runs it
+in. The state dict is replaced for every request, so a principal never carries
+over. Registry tool handlers keep their signature (`handler(arguments)`) and
+receive no principal.
+
+#### Log lines and checks
+
+The guard's accepted, rejected and transport log lines of an extra mount end with
+` mount=<name>` (see [Rejection log lines](#rejection-log-lines)); the lines of
+the default mount keep their text. `check_ai_mcp` fails in production while
+`config.ai.enable` is true, passes with `allow_in_production` for the default
+mount and every extra mount, and lists each mount (name, path, whether
+`external_auth` is configured, `accept_admin_tokens`) in its detail.
+
+Not covered yet: `ai.doctor` for a chosen mount (it reads `config.ai.external_auth`
+only, and its `public paths` hint and `exposure` check know the default paths),
+and environment variables for mounts (`config_hooks/ai.py` stays for the default
+mount).
 
 ### Production opt-in
 
 `check_ai_mcp` fails in production whenever `config.ai.enable` is true. Serving
 ChatGPT needs the mount in production, so set `config.ai.allow_in_production =
 True` to opt in explicitly: the check then passes and its detail states the mount
-path and whether `external_auth` is configured. The flag changes the report
+path, whether `external_auth` is configured and, when `config.ai.mounts` is not
+empty, each extra mount. The flag changes the report
 only, not startup behaviour. See the [Security Check Guide](../security_check.md).
 
 ### Testing external auth

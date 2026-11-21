@@ -205,6 +205,29 @@ class McpExternalAuthConfig:
 
 
 @dataclass
+class McpMount:
+    """An extra MCP mount that a downstream application builds itself.
+
+    The mount is served at ``path`` behind the same auth guard as the default
+    mount, with its own ``external_auth`` bundle. ``app_factory`` is
+    ``"package.module:function"``; it is called once per application startup
+    with this ``McpMount`` and returns ``(asgi_app, lifespan)``: the ASGI
+    callable that serves MCP requests and an async context manager that runs for
+    the lifetime of the app. The callable must not route by path.
+    See "Extra MCP mounts" in ``docs/guides/ai/README.md``.
+    """
+
+    name: str
+    path: str
+    app_factory: str
+    external_auth: McpExternalAuthConfig | None = field(default=None)
+    # Whether fast-domain admin tokens are accepted next to external ones.
+    accept_admin_tokens: bool = field(default=True)
+    # Free values for the factory (for example the shop URL).
+    params: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass
 class AiConfig:
     """Feature settings for fast_domain.ai.
 
@@ -212,7 +235,8 @@ class AiConfig:
     an ASGI sub-app. It is disabled by default. Downstream repositories add
     their own MCP tools by listing tool packages in ``tool_packages``; the
     feature imports each package at setup time so their ``@mcp_tool`` decorators
-    register as a side effect.
+    register as a side effect. ``mounts`` adds MCP mounts that the downstream
+    application builds itself (``McpMount``).
     """
 
     enable: bool = field(default=False)
@@ -223,6 +247,7 @@ class AiConfig:
     expose_builtin_error_log_tools: bool = field(default=True)
     external_auth: McpExternalAuthConfig | None = field(default=None)
     allow_in_production: bool = field(default=False)
+    mounts: list[McpMount] = field(default_factory=list)
 
     def get_tool_packages(self) -> list[str]:
         return normalize_paths(self.tool_packages)
