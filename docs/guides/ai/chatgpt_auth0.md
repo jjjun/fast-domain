@@ -120,10 +120,9 @@ setup, and the server log says why a token was rejected.
    the test.**
 
    > **Warning.** The dev server also serves login, admin APIs and the API docs.
-   > Do not publish the whole server. Forward only `/mcp` (and `/mcp/`: the mount
-   > answers `/mcp` with a redirect to `/mcp/`) and
-   > `/.well-known/oauth-protected-resource/mcp`. Stop the forwarding when the
-   > test ends.
+   > Do not publish the whole server. Forward only the MCP path (`/mcp`) and the
+   > metadata path (`/.well-known/oauth-protected-resource/mcp`). Stop the
+   > forwarding when the test ends.
 
 3. **Put the values in `.env`** (see
    [Environment variables](./README.md#environment-variables)). `ISSUER` and

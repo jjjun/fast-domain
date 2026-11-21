@@ -8,7 +8,7 @@ Responsibilities (performed once at app startup via ``ai_lifespan``):
    register themselves as an import side effect (mirrors the dynamic
    ``assets.task_packages`` resolution).
 3. Mount the auth-guarded MCP streamable HTTP ASGI app at
-   ``config.ai.mount_path``.
+   ``config.ai.mount_path`` and serve the exact path through the same guard.
 4. When ``config.ai.external_auth`` is set, validate it, give it to the guard
    and publish the RFC 9728 protected resource metadata route.
 
@@ -70,11 +70,20 @@ def mount_ai_app(
     ``external_auth`` is the bundle for this mount; ``setup_ai_feature`` passes
     ``config.ai.external_auth`` in. Without it only fast-domain admin tokens are
     accepted.
+
+    A Starlette mount matches ``<path>/...`` only, so a request for exactly
+    ``<path>`` would be answered with a ``307`` to ``<path>/``. The same guard is
+    therefore also registered as a route for the exact path (every HTTP method).
     """
     mount_path = cfg.ai.mount_path
-    if _is_already_mounted(app, mount_path):
+    # Starlette drops the trailing slash of a mount path; so do the checks below.
+    exact_path = mount_path.rstrip("/")
+    if _is_already_mounted(app, exact_path):
         return
-    app.mount(mount_path, AuthGuardASGIApp(handle_streamable_http, external_auth))
+    guard = AuthGuardASGIApp(handle_streamable_http, external_auth)
+    app.mount(mount_path, guard)
+    if exact_path:
+        app.add_route(exact_path, guard, include_in_schema=False)
     logger.info("Mounted MCP server at %s", mount_path)
 
 

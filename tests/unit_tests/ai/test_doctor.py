@@ -579,8 +579,11 @@ def test_the_slash_redirect_of_the_mount_is_followed_once():
 
     item = one(full_run(probe=probe), "challenge")
 
-    assert item.level == "ok"
+    assert item.level == "warn"
     assert "/mcp/" in item.message
+    assert "redirected" in item.message
+    assert "forwarder" in item.message
+    assert "does not follow redirects" in item.message
     assert probe.seen() == [("GET", METADATA_URL), ("POST", MCP_URL), ("POST", f"{MCP_URL}/")]
 
 

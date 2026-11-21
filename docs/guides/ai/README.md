@@ -306,7 +306,9 @@ fast-domain の checkout で開発・テストする場合は、素の `uv sync`
   auth enforcement（未認証は 401、非 admin は 403、admin は 200）、
   `tool_packages` の import によって下流ツールがレジストリに現れること。
   `external_auth` の挙動（metadata route、challenge、外部 token の 200/401/403/503）は
-  `test_external_auth_mount.py`。`tests/integration_tests/ai/`
+  `test_external_auth_mount.py`。`mount_path` ちょうど（末尾スラッシュなし）が
+  redirect なしで guard に届くことは `test_mount_exact_path.py`。
+  `tests/integration_tests/ai/`
 - 下流の config hook の配線テストには `fast_domain.testing.mock_external_idp`
   を使う（[External IdP auth](#testing-external-auth) 参照）。
 
@@ -340,6 +342,15 @@ transport must be enabled. Otherwise application assembly fails and `/mcp` is
 not mounted. The MCP guard never forwards an anonymous request to the child ASGI
 app. The mount rejects WebSocket upgrades; only the HTTP methods of the
 Streamable HTTP transport are served.
+
+Both `<mount path>` and `<mount path>/` (for example `/mcp` and `/mcp/`) are
+served by the guard, for every HTTP method, with no redirect between them. A
+Starlette mount matches `<mount path>/...` only, so `mount_ai_app` also registers
+a route for the exact path next to the mount. Both share one guard instance, so
+they use the same `external_auth` bundle. The exact-path route is not in the
+OpenAPI schema, and a root mount (`mount_path = "/"`) adds no extra route. A
+WebSocket upgrade to the exact path is refused by the router; one to
+`<mount path>/` is closed by the guard with 1008.
 
 `config.ai.external_auth` adds a second credential path for access tokens issued
 by an external IdP; it does not replace the one above and does not relax the
@@ -671,7 +682,7 @@ and cut; key material and tokens are never printed.
 | `idp offline_access` | WARN: `scopes_supported` lacks `offline_access` (refresh may be unavailable) |
 | `idp jwks` | FAIL: the key set at `jwks_url` does not load or has no RSA key with a `kid`; the count is reported |
 | `metadata route` (`--base-url`) | FAIL: `GET <base-url><metadata path>` is not 200, or `resource` / `authorization_servers` differ from the config |
-| `challenge` (`--base-url`) | FAIL: an anonymous `POST <base-url><path of resource>` is not 401 with a `WWW-Authenticate` that contains the expected `resource_metadata` URL |
+| `challenge` (`--base-url`) | FAIL: an anonymous `POST <base-url><path of resource>` is not 401 with a `WWW-Authenticate` that contains the expected `resource_metadata` URL. WARN: it needed one slash redirect to `<path>/` to get that `401` (the app does not redirect, so a forwarder or an older server version does) |
 | `base-url origin` (`--base-url`) | WARN: the origin differs from the origin of `resource`, so the probe proves the app but not the public route |
 
 When `external_auth` is missing or invalid, the IdP and `--base-url` checks are
@@ -679,11 +690,13 @@ skipped with a single WARN. The statements about ChatGPT in the `idp iss
 parameter` line come from the OpenAI documentation read on 2026-11-21, not from a
 test; the output says so.
 
-The mount answers `POST /mcp` with a `307` redirect to `/mcp/` (Starlette's slash
-redirect for a mount path) and only `/mcp/` reaches the guard. The `challenge`
-probe follows exactly that one hop, against the probed origin, and says so; any
-other redirect is a failure. A forwarder in front of the server must therefore
-pass both `/mcp` and `/mcp/`.
+The app answers `POST /mcp` itself, with the guard's `401` and no redirect, so
+that is the `[ok]` case of the `challenge` check. If the probe is redirected to
+`/mcp/` anyway (a forwarder, or a server pinned before the exact-path route
+existed), the check follows exactly that one hop, against the probed origin, and
+reports `[warn]` instead of `[ok]`: a client that does not follow redirects would
+fail. Any other redirect is a failure. A forwarder in front of the server must
+pass the MCP path and the metadata path.
 
 ## Safe log investigation
 

@@ -474,9 +474,10 @@ def _check_metadata_route(
 def _is_slash_redirect(response: httpx.Response, path: str) -> bool:
     """Whether ``response`` redirects ``path`` to ``path`` plus a trailing slash.
 
-    Starlette answers a request for a mount path without the trailing slash with
-    a redirect. Only that one hop is followed, and always against the probed
-    origin, so the probe never leaves the base URL.
+    A forwarder, or a server older than the exact-path route, answers a request
+    for the mount path without the trailing slash with a redirect. Only that one
+    hop is followed, and always against the probed origin, so the probe never
+    leaves the base URL.
     """
     if response.status_code not in (307, 308) or path.endswith("/"):
         return False
@@ -514,17 +515,23 @@ def _check_challenge(
 
     header = response.headers.get("www-authenticate", "")
     if response.status_code == 401 and expected in header:
-        suffix = (
-            f"; POST {path} is redirected to {path}/, so the public route must "
-            f"pass both {path} and {path}/"
-            if redirected
-            else ""
-        )
+        if redirected:
+            _add(
+                diagnostics,
+                "warn",
+                "challenge",
+                f"anonymous POST {base}{path} was redirected to {path}/, where "
+                f"{url} returned 401 with the expected resource_metadata; the "
+                "app answers the exact path without a redirect, so the redirect "
+                "comes from a forwarder or an older server version, and a "
+                "client that does not follow redirects would fail",
+            )
+            return
         _add(
             diagnostics,
             "ok",
             "challenge",
-            f"anonymous POST {url} returned 401 with the expected resource_metadata{suffix}",
+            f"anonymous POST {url} returned 401 with the expected resource_metadata",
         )
         return
     _add(
