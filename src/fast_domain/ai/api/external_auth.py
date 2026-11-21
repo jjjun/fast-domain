@@ -12,6 +12,7 @@ lazily on the HTTP path only.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
 import jwt
 
@@ -24,6 +25,21 @@ from fast_domain.auth.jwks_cache import (
 
 EXTERNAL_TOKEN_LEEWAY_SECONDS = 60
 REQUIRED_CLAIMS = ["exp", "iss", "aud", "sub"]
+
+# Fixed, log-safe categories of ``InvalidExternalTokenError.detail``.
+INVALID_TOKEN_DETAILS = (
+    "malformed",
+    "algorithm",
+    "kid",
+    "unknown_kid",
+    "signature",
+    "expired",
+    "not_yet_valid",
+    "audience",
+    "missing_claim",
+    "subject",
+    "other",
+)
 
 
 @dataclass(frozen=True)
@@ -41,15 +57,32 @@ class ExternalAuthError(Exception):
 
 
 class InvalidExternalTokenError(ExternalAuthError):
-    """Malformed, wrongly signed, expired, or issued for another party."""
+    """Malformed, wrongly signed, expired, or issued for another party.
+
+    ``detail`` is one of ``INVALID_TOKEN_DETAILS`` and only goes to the server
+    log. ``token_audience`` is set for ``audience`` only, and only from a token
+    whose signature was verified.
+    """
 
     reason = "invalid_token"
 
+    def __init__(self, detail: str = "other", *, token_audience: Any = None):
+        super().__init__(detail)
+        self.detail = detail
+        self.token_audience = token_audience
+
 
 class SubjectNotAllowedError(ExternalAuthError):
-    """A valid token whose subject is not in ``allowed_subjects``."""
+    """A valid token whose subject is not in ``allowed_subjects``.
+
+    ``subject`` is the ``sub`` of the fully verified token.
+    """
 
     reason = "subject_not_allowed"
+
+    def __init__(self, subject: str | None = None):
+        super().__init__()
+        self.subject = subject
 
 
 class InsufficientScopeError(ExternalAuthError):
@@ -76,6 +109,66 @@ def peek_issuer(token: str) -> str | None:
         return None
     issuer = claims.get("iss")
     return issuer if isinstance(issuer, str) else None
+
+
+def unrouted_bearer_kind(token: str) -> str | None:
+    """Classify a bearer value that did not take the external path.
+
+    Returns ``"not_jwt"`` for a value that is not a parseable JWT (an opaque or
+    encrypted access token), ``"other_issuer"`` for a JWT whose unverified
+    ``iss`` is a string, and ``None`` otherwise. Only the category is returned:
+    no claim of the unverified token leaves this function.
+    """
+    try:
+        claims = jwt.decode(token, options={"verify_signature": False})
+    except (jwt.PyJWTError, TypeError, ValueError):
+        return "not_jwt"
+    if isinstance(claims.get("iss"), str):
+        return "other_issuer"
+    return None
+
+
+def _claim_failure_detail(exc: Exception) -> str:
+    """Map a PyJWT claim or signature failure to an ``INVALID_TOKEN_DETAILS`` entry."""
+    if isinstance(exc, jwt.InvalidSignatureError):
+        return "signature"
+    if isinstance(exc, jwt.ExpiredSignatureError):
+        return "expired"
+    if isinstance(exc, jwt.ImmatureSignatureError):
+        return "not_yet_valid"
+    if isinstance(exc, jwt.InvalidAudienceError):
+        return "audience"
+    if isinstance(exc, jwt.MissingRequiredClaimError):
+        return "missing_claim"
+    if isinstance(exc, jwt.exceptions.InvalidSubjectError):
+        return "subject"
+    if isinstance(exc, jwt.InvalidAlgorithmError):
+        return "algorithm"
+    if isinstance(exc, jwt.DecodeError):
+        return "malformed"
+    return "other"
+
+
+def _verified_audience(
+    token: str, key: Any, external_auth: McpExternalAuthConfig
+) -> Any:
+    """Return ``aud`` of a token whose signature is verified, else ``None``.
+
+    The same checks run again with only the audience check off, so the value
+    never comes from a token whose signature check failed.
+    """
+    try:
+        claims = jwt.decode(
+            token,
+            key,
+            algorithms=list(external_auth.algorithms),
+            issuer=external_auth.issuer,
+            leeway=EXTERNAL_TOKEN_LEEWAY_SECONDS,
+            options={"require": REQUIRED_CLAIMS, "verify_aud": False},
+        )
+    except (jwt.PyJWTError, KeyError, TypeError, ValueError):
+        return None
+    return claims.get("aud")
 
 
 def _granted_scopes(claims: dict) -> frozenset[str]:
@@ -106,16 +199,16 @@ async def verify_external_token(
     try:
         header = jwt.get_unverified_header(token)
     except (jwt.PyJWTError, TypeError, ValueError) as exc:
-        raise InvalidExternalTokenError() from exc
+        raise InvalidExternalTokenError("malformed") from exc
 
     # Reject before any key lookup so a disallowed algorithm never triggers a
     # JWKS fetch.
     algorithm = header.get("alg")
     if not isinstance(algorithm, str) or algorithm not in external_auth.algorithms:
-        raise InvalidExternalTokenError()
+        raise InvalidExternalTokenError("algorithm")
     kid = header.get("kid")
     if not isinstance(kid, str) or not kid:
-        raise InvalidExternalTokenError()
+        raise InvalidExternalTokenError("kid")
 
     try:
         key = await load_jwks_key(
@@ -124,7 +217,7 @@ async def verify_external_token(
             ttl_seconds=external_auth.jwks_cache_seconds,
         )
     except JWKSKeyNotFoundError as exc:
-        raise InvalidExternalTokenError() from exc
+        raise InvalidExternalTokenError("unknown_kid") from exc
     except JWKSUnavailableError as exc:
         raise VerificationUnavailableError() from exc
 
@@ -138,14 +231,19 @@ async def verify_external_token(
             leeway=EXTERNAL_TOKEN_LEEWAY_SECONDS,
             options={"require": REQUIRED_CLAIMS},
         )
+    except jwt.InvalidAudienceError as exc:
+        raise InvalidExternalTokenError(
+            "audience",
+            token_audience=_verified_audience(token, key, external_auth),
+        ) from exc
     except (jwt.PyJWTError, KeyError, TypeError, ValueError) as exc:
-        raise InvalidExternalTokenError() from exc
+        raise InvalidExternalTokenError(_claim_failure_detail(exc)) from exc
 
     subject = claims.get("sub")
     if not isinstance(subject, str) or not subject:
-        raise InvalidExternalTokenError()
+        raise InvalidExternalTokenError("subject")
     if subject not in external_auth.allowed_subjects:
-        raise SubjectNotAllowedError()
+        raise SubjectNotAllowedError(subject)
 
     scopes = _granted_scopes(claims)
     if not set(external_auth.required_scopes) <= scopes:

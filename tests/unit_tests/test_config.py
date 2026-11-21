@@ -39,6 +39,10 @@ def _enable_info(config):
     config.info.enable = True
 
 
+def _enable_ai(config):
+    config.ai.enable = True
+
+
 def test_config_initialization():
     """Test basic config initialization."""
     config = FastDomainConfig()
@@ -355,6 +359,7 @@ def test_get_task_packages_does_not_include_assets_tasks_by_default(bare_config)
         pytest.param(_enable_auth, False, "fast_domain.auth.tasks", id="auth"),
         pytest.param(_enable_arq, False, "fast_domain.arq.tasks", id="arq"),
         pytest.param(_enable_info, False, "fast_domain.info.tasks", id="info"),
+        pytest.param(_enable_ai, False, "fast_domain.ai.tasks", id="ai"),
     ],
 )
 def test_get_task_packages_includes_enabled_feature_tasks(

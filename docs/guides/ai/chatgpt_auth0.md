@@ -104,6 +104,78 @@ def hook_config(config):
   [Security Check Guide](../security_check.md)) reports the MCP check as `PASS`,
   with the mount path and `external_auth configured` in the detail.
 
+## Trying it with the fast-domain dev server
+
+The first real connection (Auth0 and ChatGPT) is meant to run against the
+fast-domain dev server, before any downstream application. A fix found on first
+contact then stays in one repository, only dev data reaches ChatGPT, and a
+downstream application keeps its "MCP off in production" rule until the mechanism
+is proven. No code edit is needed: values go in `.env`, a doctor checks the
+setup, and the server log says why a token was rejected.
+
+1. **A stable public HTTPS hostname that forwards to the dev server port.** The
+   hostname must not change between runs: `resource` is the Auth0 API Identifier
+   and Auth0 cannot change an Identifier afterwards.
+2. **Expose only the MCP path and the metadata path, and stop the forwarding after
+   the test.**
+
+   > **Warning.** The dev server also serves login, admin APIs and the API docs.
+   > Do not publish the whole server. Forward only `/mcp` (and `/mcp/`: the mount
+   > answers `/mcp` with a redirect to `/mcp/`) and
+   > `/.well-known/oauth-protected-resource/mcp`. Stop the forwarding when the
+   > test ends.
+
+3. **Put the values in `.env`** (see
+   [Environment variables](./README.md#environment-variables)). `ISSUER` and
+   `JWKS_URL` are copied from the tenant's
+   `https://<tenant>/.well-known/openid-configuration`; `RESOURCE` is the public
+   MCP URL of step 1. Startup validation needs a non-empty subject list, so start
+   with a placeholder subject and replace it in step 6.
+
+   ```dotenv
+   FAST_DOMAIN_AI_ENABLED=true
+   FAST_DOMAIN_AI_EXTERNAL_AUTH_ISSUER=https://<tenant>.auth0.com/
+   FAST_DOMAIN_AI_EXTERNAL_AUTH_JWKS_URL=https://<tenant>.auth0.com/.well-known/jwks.json
+   FAST_DOMAIN_AI_EXTERNAL_AUTH_RESOURCE=https://<public host>/mcp
+   FAST_DOMAIN_AI_EXTERNAL_AUTH_ALLOWED_SUBJECTS=auth0|placeholder
+   # Optional: advertise offline_access in the metadata.
+   # FAST_DOMAIN_AI_EXTERNAL_AUTH_SCOPES_SUPPORTED=offline_access
+   ```
+
+4. **Start the dev server and run the doctor.**
+
+   ```bash
+   uv run invoke ai.doctor --base-url https://<public host> --strict
+   ```
+
+   It checks the bundle, the IdP discovery document (issuer, `S256`, endpoints,
+   JWKS) and, through the public host, the metadata route and the `401`
+   challenge. Fix every `[fail]` before involving ChatGPT; `[warn]` lines are
+   worth reading. See [Diagnosing the setup](./README.md#diagnosing-the-setup-aidoctor).
+5. **Create the Auth0 test API and client and the ChatGPT plugin** (the
+   [Setup checklist](#setup-checklist) above).
+6. **Take the operator `user_id` from the Auth0 dashboard** and set it as
+   `ALLOWED_SUBJECTS`. If the first call is rejected with `403`, the server log
+   line `MCP external token rejected: subject_not_allowed (sub=...)` shows the
+   `sub` that Auth0 really issued; copy that value.
+7. **Read the server log when a call is rejected.** Responses stay `401` / `403`
+   with generic bodies; the log (INFO) carries the reason:
+
+   | Log line | Likely cause | Fix |
+   | --- | --- | --- |
+   | `invalid_token (audience): token aud=..., configured resource=...` | The Auth0 API Identifier and `resource` differ, for example by a trailing slash | Compare the logged `aud` with `resource`; the two strings must be equal. The Identifier cannot be changed: create a new API or change `resource` |
+   | `bearer token rejected: it is not a JWT` | Auth0 returned an opaque or encrypted access token, so the audience was not applied | Checklist steps 2 and 3 (Resource Parameter Compatibility Profile, API Identifier, signing algorithm RS256), or set the tenant Default Audience |
+   | `bearer token rejected: it has another issuer than ...` | `issuer` differs from the token `iss`, usually by the trailing slash Auth0 issuers end with | Copy `issuer` verbatim from the discovery document; `ai.doctor` reports `idp issuer` |
+   | `invalid_token (unknown_kid)` | `jwks_url` serves another key set than the one that signed the token, or the key was just rotated (a forced refresh is limited to one per 60 seconds) | Check `jwks_url` (`ai.doctor` reports `idp jwks_uri`); retry after a minute |
+   | `invalid_token (expired)` | The token is older than its lifetime plus 60 seconds of leeway, or the server clock is wrong | Retry with a fresh token; check the server clock |
+   | `subject_not_allowed (sub=...)` | The Auth0 user is not in `ALLOWED_SUBJECTS` | Copy the logged `sub` (step 6) |
+   | `invalid_token (algorithm)`, `(kid)`, `(signature)`, `(not_yet_valid)`, `(missing_claim)`, `(subject)` | The token is not an RS256 access token of this tenant, or lacks a required claim | Compare the Auth0 API signing algorithm and the tenant; the detail names the first failed check |
+
+8. **After the test, whoever ran it updates the "Not verified" list below** with
+   what was observed (for example the ChatGPT redirect URI and client id that were
+   actually used, and whether `offline_access` was requested). Running the test is
+   not part of the change that added this runbook.
+
 ## Not verified
 
 - The `resource` value ChatGPT sends when the connection uses Secure MCP Tunnel.

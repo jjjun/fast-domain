@@ -59,6 +59,7 @@ DEFAULT_FEATURE_DECLARATIONS: tuple[FeatureDeclaration, ...] = (
         name="ai",
         enabled_attr="ai.enable",
         router_path_attr="ai.router_path",
+        task_packages=("fast_domain.ai.tasks",),
     ),
     FeatureDeclaration(
         name="errorlog",

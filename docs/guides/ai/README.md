@@ -403,6 +403,44 @@ def hook_config(config):
 | `algorithms` | Accepted JWS algorithms, RSA family only (`RS256`, `RS384`, `RS512`, `PS256`, `PS384`, `PS512`). Default `["RS256"]`. |
 | `jwks_cache_seconds` | TTL of the cached key set. Default `3600`. |
 
+### Environment variables
+
+`fast_domain.config_hooks.ai.apply_ai_env_overrides(config)` reads the variables
+below. The fast-domain dev hook (`fast_domain.config_hook:hook_config`) calls it,
+so a checkout is configured from `.env` without a code edit. With none of them
+set nothing changes: `config.ai.enable` stays `False` and `external_auth` stays
+`None`. A downstream hook calls `apply_ai_external_auth_env_overrides(config)` to
+reuse the same parser and variable names instead of parsing its own.
+
+| Variable | Applied to | Format |
+| --- | --- | --- |
+| `FAST_DOMAIN_AI_ENABLED` | `config.ai.enable` | `1`/`true`/`yes`/`on`, `0`/`false`/`no`/`off`; any other value raises `ValueError` |
+| `FAST_DOMAIN_AI_EXTERNAL_AUTH_ISSUER` | `external_auth.issuer` | string, used verbatim |
+| `FAST_DOMAIN_AI_EXTERNAL_AUTH_JWKS_URL` | `external_auth.jwks_url` | string, used verbatim |
+| `FAST_DOMAIN_AI_EXTERNAL_AUTH_RESOURCE` | `external_auth.resource` | string, used verbatim |
+| `FAST_DOMAIN_AI_EXTERNAL_AUTH_ALLOWED_SUBJECTS` | `external_auth.allowed_subjects` | comma-separated; entries are stripped and empty entries dropped |
+| `FAST_DOMAIN_AI_EXTERNAL_AUTH_REQUIRED_SCOPES` | `external_auth.required_scopes` | whitespace-separated |
+| `FAST_DOMAIN_AI_EXTERNAL_AUTH_SCOPES_SUPPORTED` | `external_auth.scopes_supported` | whitespace-separated |
+| `FAST_DOMAIN_AI_EXTERNAL_AUTH_ALGORITHMS` | `external_auth.algorithms` | comma-separated; entries are stripped and empty entries dropped |
+| `FAST_DOMAIN_AI_EXTERNAL_AUTH_JWKS_CACHE_SECONDS` | `external_auth.jwks_cache_seconds` | integer; an invalid value raises `ValueError` naming the variable |
+
+- Unset, empty and blank values mean "not set".
+- ISSUER, JWKS_URL, RESOURCE and ALLOWED_SUBJECTS are the four required
+  variables. When `config.ai.external_auth` is `None` and at least one of them is
+  set, a bundle is started from `McpExternalAuthConfig()`; the optional variables
+  alone never create one.
+- Each variable that is set replaces that one field. A bundle that the hook set
+  before keeps its other fields; the helper builds a new instance and does not
+  mutate the hook's object.
+- The helper does not validate. Startup validation (below) reports an incomplete
+  or wrong bundle with every problem, so a partial set of variables fails startup
+  instead of running without external auth.
+- Scopes are whitespace-separated because a scope token may contain a comma. A
+  subject that contains a comma cannot be given through the variable; set it in
+  the hook.
+- `config.ai.allow_in_production` has no variable on purpose: exposing the mount
+  in production stays a decision written in the downstream hook.
+
 ### Startup validation
 
 `setup_ai_feature` validates the bundle next to `validate_http_security()`, in
@@ -523,8 +561,33 @@ and keeps only RSA keys with a `kid`. It is keyed by URL and behaves as follows:
   requests answered from the cache do not log. The record never contains the
   `kid`, token content or the response body.
 
-Logging: one INFO line per accepted external request (`iss` and `sub`) and one
-per rejection (the reason category). Tokens and raw claim sets are never logged.
+### Rejection log lines
+
+The HTTP responses above never change. The server log says why a bearer token
+was rejected, so a first connection that fails is not just `invalid_token`. All
+lines are INFO, not WARNING: errorlog captures WARNING on `fast_domain` loggers,
+and anonymous requests to a public endpoint must not create error-log rows.
+
+| Line | When |
+| --- | --- |
+| `MCP external token accepted: iss=... sub=...` | an external token was accepted |
+| `MCP external token rejected: invalid_token (<detail>)` | `401`; `<detail>` is one of `malformed`, `algorithm`, `kid`, `unknown_kid`, `signature`, `expired`, `not_yet_valid`, `audience`, `missing_claim`, `subject`, `other` |
+| `... invalid_token (audience): token aud=..., configured resource=...` | the `audience` detail, with both values; compare them first when ChatGPT is rejected |
+| `MCP external token rejected: subject_not_allowed (sub=...)` | `403`; shows the `sub` the IdP really issued |
+| `MCP external token rejected: insufficient_scope` / `jwks_unavailable` | `403` / `503` |
+| `MCP bearer token rejected: it is not a JWT; ...` | the existing path answered `401` for a value that is not a parseable JWT. An opaque or encrypted access token usually means the IdP did not apply the API audience |
+| `MCP bearer token rejected: it has another issuer than ...` | the existing path answered `401` for a JWT whose unverified `iss` is a string other than `external_auth.issuer`. Compare `issuer` with the IdP discovery document, including a trailing slash |
+
+Rules:
+
+- `aud` and `sub` are logged only from a token whose signature was verified.
+  PyJWT checks the signature before the claims, and the verifier re-reads `aud`
+  with the same checks and only the audience check off, so a forged token with an
+  odd `aud` logs `signature` and no `aud`.
+- Values taken from a verified token are logged with `repr`, cut to 200
+  characters; a newline in a value is escaped and cannot forge a log line.
+- Never logged: the token, any claim of an unverified token (the unverified
+  `iss` is not printed either), a raw claim set, and PyJWT exception text.
 
 ### One-mount bundle rule
 
@@ -572,6 +635,55 @@ overrides the JWS header, `algorithm=` / `key=` change the signature.
 `idp.fetch_error` / `idp.jwks_payload` simulate an unavailable or malformed key
 set. It is the counterpart of `mock_google_token_endpoint` (see the
 [Auth Guide](../auth/README.md#google-authorization-code-sign-in)).
+
+### Diagnosing the setup: `ai.doctor`
+
+```bash
+uv run invoke ai.doctor [--base-url https://<public host>] [--no-color] [--strict]
+```
+
+A read-only diagnostic in the style of `auth.doctor`, registered through the `ai`
+feature declaration, so it exists when `config.ai.enable` is true. It prints one
+`[ok]` / `[warn]` / `[fail]` / `[hint]` line per check; `--strict` exits with
+status 1 when any check fails. It is not exposed through the invoke API.
+
+The IdP requests go through the `auth` egress profile with a 10 second timeout
+and no redirects. The `--base-url` probes use a plain client (not
+profile-routed, like the `auth.doctor` JWKS probe) with a 5 second timeout and no
+redirects. The discovery document is tried at
+`<issuer>/.well-known/openid-configuration` first, then at the RFC 8414 URL
+`https://<host>/.well-known/oauth-authorization-server<issuer path>`; the first
+`200` JSON object wins. Values from a remote document are printed with `repr`
+and cut; key material and tokens are never printed.
+
+| Check | Fails or warns when |
+| --- | --- |
+| `external_auth present` | FAIL: `config.ai.external_auth` is `None` |
+| `external_auth config` | FAIL: one line per problem of `McpExternalAuthConfig.validate()` |
+| `production opt-in` | WARN: production `exec_env` without `allow_in_production` |
+| `idp discovery` | FAIL: neither discovery document loads |
+| `idp issuer` | FAIL: the document `issuer` is not exactly the configured `issuer` (both are printed) |
+| `idp jwks_uri` | WARN: the document `jwks_uri` differs from the configured `jwks_url` |
+| `idp pkce` | FAIL: `code_challenge_methods_supported` lacks `S256` (ChatGPT refuses the server) |
+| `idp endpoints` | FAIL: `authorization_endpoint` or `token_endpoint` is missing or not https |
+| `idp iss parameter` | never fails; reports `authorization_response_iss_parameter_supported` and the ChatGPT redirect URI and CIMD client id that follow from it |
+| `idp client registration` | never fails; reports CIMD, DCR (`registration_endpoint`) or "predefined client only" |
+| `idp offline_access` | WARN: `scopes_supported` lacks `offline_access` (refresh may be unavailable) |
+| `idp jwks` | FAIL: the key set at `jwks_url` does not load or has no RSA key with a `kid`; the count is reported |
+| `metadata route` (`--base-url`) | FAIL: `GET <base-url><metadata path>` is not 200, or `resource` / `authorization_servers` differ from the config |
+| `challenge` (`--base-url`) | FAIL: an anonymous `POST <base-url><path of resource>` is not 401 with a `WWW-Authenticate` that contains the expected `resource_metadata` URL |
+| `base-url origin` (`--base-url`) | WARN: the origin differs from the origin of `resource`, so the probe proves the app but not the public route |
+
+When `external_auth` is missing or invalid, the IdP and `--base-url` checks are
+skipped with a single WARN. The statements about ChatGPT in the `idp iss
+parameter` line come from the OpenAI documentation read on 2026-11-21, not from a
+test; the output says so.
+
+The mount answers `POST /mcp` with a `307` redirect to `/mcp/` (Starlette's slash
+redirect for a mount path) and only `/mcp/` reaches the guard. The `challenge`
+probe follows exactly that one hop, against the probed origin, and says so; any
+other redirect is a failure. A forwarder in front of the server must therefore
+pass both `/mcp` and `/mcp/`.
 
 ## Safe log investigation
 

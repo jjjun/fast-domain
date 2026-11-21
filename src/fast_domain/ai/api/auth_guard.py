@@ -28,6 +28,9 @@ logger = get_fast_domain_logger(__name__)
 # The MCP mount is gated by the same role the REST task endpoints require.
 REQUIRED_ROLE = "admin"
 
+# Values taken from a verified token are logged with repr, cut to this length.
+MAX_LOGGED_VALUE_LENGTH = 200
+
 
 class AuthGuardASGIApp:
     """Wrap an ASGI app with the REST-equivalent auth dependency."""
@@ -56,6 +59,7 @@ class AuthGuardASGIApp:
 
         request = Request(scope, receive=receive)
 
+        token = None
         if self.external_auth is not None:
             token = _bearer_token(request)
             if token is not None:
@@ -80,6 +84,8 @@ class AuthGuardASGIApp:
             www_authenticate = None
             if exc.status_code == 401 and self.external_auth is not None:
                 www_authenticate = challenge(self.external_auth)
+                if token is not None:
+                    _log_unrouted_bearer(token)
             await _send_error(
                 send, exc.status_code, str(exc.detail), www_authenticate
             )
@@ -102,8 +108,7 @@ class AuthGuardASGIApp:
         try:
             principal = await verify_external_token(token, external_auth)
         except ExternalAuthError as exc:
-            # Only the reason category is logged, never token content.
-            logger.info("MCP external token rejected: %s", exc.reason)
+            _log_rejection(exc, external_auth)
             if isinstance(exc, InvalidExternalTokenError):
                 await _send_error(
                     send,
@@ -132,6 +137,78 @@ class AuthGuardASGIApp:
             principal.subject,
         )
         return True
+
+
+def _loggable(value) -> str:
+    """``repr`` of a value from a verified token, at most 200 characters.
+
+    ``repr`` escapes newlines and other control characters, so a value cannot
+    forge a log line.
+    """
+    text = repr(value)
+    if len(text) <= MAX_LOGGED_VALUE_LENGTH:
+        return text
+    return text[: MAX_LOGGED_VALUE_LENGTH - 3] + "..."
+
+
+def _log_rejection(exc, external_auth: McpExternalAuthConfig) -> None:
+    """Log why an external token was rejected (INFO; the response is unchanged).
+
+    Never logged: the token, a claim of an unverified token, a raw claim set
+    and PyJWT exception text. ``aud`` and ``sub`` are logged only when the
+    token's signature was verified.
+    """
+    from fast_domain.ai.api.external_auth import (
+        InvalidExternalTokenError,
+        SubjectNotAllowedError,
+    )
+
+    if isinstance(exc, InvalidExternalTokenError):
+        if exc.detail == "audience":
+            logger.info(
+                "MCP external token rejected: %s (%s): token aud=%s, "
+                "configured resource=%s",
+                exc.reason,
+                exc.detail,
+                _loggable(exc.token_audience),
+                _loggable(external_auth.resource),
+            )
+        else:
+            logger.info(
+                "MCP external token rejected: %s (%s)", exc.reason, exc.detail
+            )
+    elif isinstance(exc, SubjectNotAllowedError):
+        logger.info(
+            "MCP external token rejected: %s (sub=%s)",
+            exc.reason,
+            _loggable(exc.subject),
+        )
+    else:
+        logger.info("MCP external token rejected: %s", exc.reason)
+
+
+def _log_unrouted_bearer(token: str) -> None:
+    """Explain a rejected bearer value that never reached the external path.
+
+    Only a category is logged, never a claim of the unverified token.
+    """
+    # Imported lazily: PyJWT is needed on the HTTP path only.
+    from fast_domain.ai.api.external_auth import unrouted_bearer_kind
+
+    kind = unrouted_bearer_kind(token)
+    if kind == "not_jwt":
+        logger.info(
+            "MCP bearer token rejected: it is not a JWT; an opaque or "
+            "encrypted access token usually means the IdP did not apply the "
+            "API audience"
+        )
+    elif kind == "other_issuer":
+        logger.info(
+            "MCP bearer token rejected: it has another issuer than "
+            "config.ai.external_auth.issuer, so it was tried as a fast-domain "
+            "token only; compare the issuer with the IdP discovery document "
+            "(trailing slash)"
+        )
 
 
 def _bearer_token(request) -> str | None:

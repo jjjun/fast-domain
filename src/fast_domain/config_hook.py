@@ -5,6 +5,7 @@ from pathlib import Path
 from repom.config_hooks import apply_repom_env_overrides
 from repom.exec_env import normalize_exec_env
 
+from fast_domain.config_hooks.ai import apply_ai_env_overrides
 from fast_domain.config_hooks.assets import apply_asset_env_overrides
 from fast_domain.config_hooks.auth import (
     apply_auth_env_overrides,
@@ -56,6 +57,7 @@ def hook_config(config: dataclass) -> dataclass:
         config.auth.enable = True
         apply_auth_rs256_config(config)
         apply_auth_env_overrides(config)
+        apply_ai_env_overrides(config)
 
         config.tasks.enable = True
         config.arq.enable = True
