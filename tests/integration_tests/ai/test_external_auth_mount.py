@@ -456,6 +456,21 @@ def test_jwks_unavailable_is_a_503_without_a_challenge(
     assert "www-authenticate" not in response.headers
 
 
+def test_jwks_outage_answers_fast_with_one_fetch_per_cooldown(
+    ai_enabled, auth_client_factory, external_auth, idp
+):
+    idp.fetch_error = httpx.ConnectError("idp down")
+    client = auth_client_factory(_build_app())
+    with client:
+        responses = [_post_mcp(client, idp.mint()) for _ in range(2)]
+
+    for response in responses:
+        assert response.status_code == 503
+        assert response.json() == {"detail": "Token verification is unavailable"}
+        assert "www-authenticate" not in response.headers
+    assert len(idp.fetched_urls) == 1
+
+
 def test_error_bodies_never_echo_token_content(
     ai_enabled, auth_client_factory, external_auth, idp
 ):

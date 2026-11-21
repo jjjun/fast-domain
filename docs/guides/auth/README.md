@@ -1310,7 +1310,12 @@ rejects them with `401`. fast-domain is an OAuth protected resource, not an
 authorization server. See [External IdP auth](../ai/README.md#external-idp-auth).
 
 Google sign-in and the MCP external IdP verifier share one JWKS cache,
-`fast_domain/auth/jwks_cache.py`.
+`fast_domain/auth/jwks_cache.py`. Its 30 second failure cooldown and its
+stale-on-error bound apply to Google sign-in as well: while the Google JWKS
+cannot be fetched, a key set older than `google_jwks_cache_seconds` still serves
+the `kid` values it contains for up to `min(google_jwks_cache_seconds, 300)`
+seconds, and other `kid` values answer `503 GOOGLE_JWKS_UNAVAILABLE`. See
+[the JWKS cache paragraph](../ai/README.md#what-is-verified) for the details.
 
 ## Dependencies
 

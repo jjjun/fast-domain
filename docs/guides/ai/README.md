@@ -457,7 +457,7 @@ Responses when `external_auth` is set:
 | External token invalid (malformed, alg, kid, signature, iss, aud, exp, nbf, missing sub) | 401 | `Bearer error="invalid_token", resource_metadata="<metadata url>"` |
 | External token valid, subject not in `allowed_subjects` | 403 | none |
 | External token valid and allowed, a required scope is missing | 403 | `Bearer error="insufficient_scope", scope="<required scopes>", resource_metadata="<metadata url>"` |
-| JWKS cannot be fetched or parsed | 503 | none |
+| JWKS cannot be fetched or parsed (or the fetch is suppressed by the failure cooldown) and no usable cached key exists for the `kid` | 503 | none |
 | Existing path answers 403 (fast-domain user without admin) | 403, unchanged | none |
 
 Bodies stay `{"detail": "..."}` with generic categories ("Invalid access token",
@@ -489,9 +489,39 @@ are accepted by the MCP guard only: a REST route such as `GET /auth/me` rejects
 them with `401`.
 
 The shared JWKS cache (`fast_domain/auth/jwks_cache.py`, also used by Google
-sign-in) fetches through the `auth` egress profile ([Egress Guide](../egress.md)),
-caches per URL with a TTL, and allows at most one forced refresh per 60 seconds
-per URL on an unknown `kid`. Only RSA keys with a `kid` are kept.
+sign-in) fetches through the `auth` egress profile ([Egress Guide](../egress.md))
+and keeps only RSA keys with a `kid`. It is keyed by URL and behaves as follows:
+
+- **TTL.** A key set is cached for `jwks_cache_seconds`; an expired one is
+  refreshed before it is used.
+- **Unknown `kid`.** At most one forced refresh per 60 seconds per URL, so random
+  `kid` values cannot make the server fetch on every request.
+- **Failure cooldown.** A failed fetch (transport error, HTTP error status,
+  invalid JSON, a document that is not a JWKS, or no usable RSA key) starts a
+  30 second cooldown for that URL. During it no fetch is made, for an expired key
+  set or for a forced refresh: a request that would have needed the fetch is
+  answered at once, with `503` unless the stale-on-error rule below applies.
+  Requests answered from a key set that is still inside its TTL are not affected.
+  During an IdP outage the server therefore makes one fetch per cooldown per URL,
+  not one per request. A successful fetch clears the cooldown. The cooldown is per
+  URL and is not configurable.
+- **Stale on error.** When refreshing an expired key set fails or is suppressed by
+  the cooldown, a `kid` that the expired key set contains is still accepted, as
+  long as the key set was fetched less than
+  `jwks_cache_seconds + min(jwks_cache_seconds, 300)` seconds ago. A `kid` that
+  the key set does not contain gets `503` (not `401`), because the server cannot
+  tell whether the key exists. Stale keys are only served after a failed or
+  suppressed refresh, never in place of one.
+- **Key revocation.** A key that the IdP removed from its key set stays trusted
+  for up to `jwks_cache_seconds + min(jwks_cache_seconds, 300)` seconds while
+  fetches keep failing; while fetches succeed the limit is still
+  `jwks_cache_seconds`. A short `jwks_cache_seconds` keeps the bound short too
+  (never more than twice the TTL).
+- **Logging.** Each failed fetch logs one WARNING from
+  `fast_domain.auth.jwks_cache` with the JWKS URL, the error, the type of its
+  cause and whether a cached key set can still be served. Suppressed fetches and
+  requests answered from the cache do not log. The record never contains the
+  `kid`, token content or the response body.
 
 Logging: one INFO line per accepted external request (`iss` and `sub`) and one
 per rejection (the reason category). Tokens and raw claim sets are never logged.
