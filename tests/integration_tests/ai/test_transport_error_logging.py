@@ -35,6 +35,24 @@ _INITIALIZED_BODY = {"jsonrpc": "2.0", "method": "notifications/initialized"}
 _TOOLS_LIST_BODY = {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}
 _ACCEPT = "application/json, text/event-stream"
 _UNSUPPORTED_VERSION = {"MCP-Protocol-Version": "2099-01-01"}
+# The SDK checks the request envelope and the routing headers before it looks at
+# the version, so a request it answers "Unsupported protocol version" to must
+# carry both.
+_UNSUPPORTED_VERSION_ENVELOPE_BODY = {
+    "jsonrpc": "2.0",
+    "id": 2,
+    "method": "tools/list",
+    "params": {
+        "_meta": {
+            "io.modelcontextprotocol/protocolVersion": "2099-01-01",
+            "io.modelcontextprotocol/clientCapabilities": {},
+        }
+    },
+}
+_UNSUPPORTED_VERSION_ENVELOPE_HEADERS = {
+    **_UNSUPPORTED_VERSION,
+    "Mcp-Method": "tools/list",
+}
 
 
 @pytest.fixture
@@ -116,7 +134,10 @@ def test_an_unsupported_protocol_version_is_named(
     client = auth_client_factory(_build_app())
     with client:
         response = _post(
-            client, idp.mint(), body=_TOOLS_LIST_BODY, headers=_UNSUPPORTED_VERSION
+            client,
+            idp.mint(),
+            body=_UNSUPPORTED_VERSION_ENVELOPE_BODY,
+            headers=_UNSUPPORTED_VERSION_ENVELOPE_HEADERS,
         )
 
     assert response.status_code == 400
@@ -155,7 +176,11 @@ def test_a_message_that_fails_validation_is_logged_without_its_input_value(
     [line] = _transport_lines(guard_log)
     assert "answered 400 to 'tools/list'" in line
     assert "Validation error" in line
-    assert "input_value=<redacted>" in line
+    # The 2.x SDK opens the message with a four-member union header, so the
+    # 200-character cap on the logged detail cuts it before its first input
+    # value. The redaction is therefore checked on the detail the line is made of.
+    assert "JSONRPCRequest.params" in line
+    assert "input_value=<redacted>" in transport_log.describe_detail(response.content)
     assert "marker-input" not in "\n".join(_messages(guard_log))
 
 

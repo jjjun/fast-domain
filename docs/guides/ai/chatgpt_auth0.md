@@ -287,14 +287,17 @@ checks the setup, and the server log says why a token was rejected.
   started with one `POST` of the MCP path that the MCP transport answered with
   `400`, followed by `initialize` (`200`), `notifications/initialized` (`202`)
   and the actual request (`200`). The plugin and the tool run were not affected.
-  The body of the `400` was not logged, so the cause is not known. With the
-  stateless transport it can be an unsupported `MCP-Protocol-Version` header, a
-  message that fails validation, a body that is not JSON, or a `Content-Type`
-  other than JSON (the SDK's transport security answers that one with a
-  plain-text `400`). From the next test on, the server log names the reason: look
-  for the `MCP transport answered 400 to ...` line (see
-  [Transport error log lines](README.md#transport-error-log-lines)) and record it
-  here.
+  The server log line added for this (see
+  [Transport error log lines](README.md#transport-error-log-lines)) named the
+  cause on the second test: ChatGPT probes `server/discover` with
+  `MCP-Protocol-Version: 2026-07-28` first (the current MCP revision, which has
+  no `initialize` handshake). `mcp` 1.x did not know that revision and answered
+  `400 Unsupported protocol version: 2026-07-28`; ChatGPT then fell back to
+  `initialize`, which costs one extra round trip per session. The server now runs
+  `mcp` 2.x and answers the probe itself (`200`, `supportedVersions` with
+  `2026-07-28`), and still serves `initialize` clients. A live ChatGPT check of
+  this is still pending: until it is done, record whether the `400` is gone from
+  the first request of a session.
 
 ## Not verified
 
@@ -302,5 +305,7 @@ checks the setup, and the server log says why a token was rejected.
 - Whether ChatGPT requests `offline_access` on its own, and how it refreshes
   after the access token expires.
 - The CIMD client path.
+- Whether ChatGPT, after the `mcp` 2.x upgrade, starts a session with the
+  answered `server/discover` and no longer falls back to `initialize`.
 - Whether the Auth0 settings used stay available after the tenant's trial of
   paid features ends (the test tenant was in its trial period).

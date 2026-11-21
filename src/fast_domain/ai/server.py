@@ -13,10 +13,12 @@ import datetime as _dt
 import inspect
 import json
 from decimal import Decimal
-from typing import Any, AsyncIterator, Dict
+from typing import Any, AsyncIterator
 
 import anyio
+import jsonschema
 import mcp.types as mcp_types
+from mcp.server.context import ServerRequestContext
 from mcp.server.lowlevel import Server
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 
@@ -53,36 +55,85 @@ def _to_json_safe(result: Any) -> Any:
 _active_manager: StreamableHTTPSessionManager | None = None
 
 
-def build_mcp_server() -> Server:
-    """Build a low-level MCP server whose handlers read the live tool registry."""
-    server: Server = Server(MCP_SERVER_NAME)
+def _error_result(message: str) -> mcp_types.CallToolResult:
+    """Build a tool error result carrying a single text content."""
+    return mcp_types.CallToolResult(
+        content=[mcp_types.TextContent(type="text", text=message)],
+        is_error=True,
+    )
 
-    @server.list_tools()
-    async def _list_tools() -> list[mcp_types.Tool]:
-        return [
+
+async def _list_tools(
+    ctx: ServerRequestContext[Any],
+    params: mcp_types.PaginatedRequestParams | None,
+) -> mcp_types.ListToolsResult:
+    """Answer ``tools/list`` with every registered tool on a single page."""
+    return mcp_types.ListToolsResult(
+        tools=[
             mcp_types.Tool(
                 name=definition.name,
                 description=definition.description,
-                inputSchema=definition.input_schema,
+                input_schema=definition.input_schema,
             )
             for definition in get_registered_tools()
         ]
+    )
 
-    @server.call_tool()
-    async def _call_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
-        definition = get_tool(name)
-        if definition is None:
-            raise ValueError(f"Unknown tool: {name}")
 
+async def _call_tool(
+    ctx: ServerRequestContext[Any],
+    params: mcp_types.CallToolRequestParams,
+) -> mcp_types.CallToolResult:
+    """Answer ``tools/call`` from the live tool registry.
+
+    The 2.x SDK neither validates arguments against ``inputSchema`` nor turns a
+    handler exception into an error result, so both happen here. That keeps the
+    registry contract ("a tool handler receives the validated argument dict")
+    and the error texts the same as the 1.x SDK produced.
+    """
+    definition = get_tool(params.name)
+    if definition is None:
+        return _error_result(f"Unknown tool: {params.name}")
+
+    arguments = params.arguments or {}
+    try:
+        jsonschema.validate(instance=arguments, schema=definition.input_schema)
+    except jsonschema.ValidationError as exc:
+        return _error_result(f"Input validation error: {exc.message}")
+    except Exception as exc:
+        return _error_result(str(exc))
+
+    try:
         handler = definition.handler
         if inspect.iscoroutinefunction(handler):
             result = await handler(arguments)
         else:
             # Offload sync handlers (blocking DB work) to a worker thread.
             result = await anyio.to_thread.run_sync(handler, arguments)
-        return _to_json_safe(result)
+        result = _to_json_safe(result)
+    except Exception as exc:
+        return _error_result(str(exc))
 
-    return server
+    if not isinstance(result, dict):
+        return _error_result(
+            f"Unexpected return type from tool: {type(result).__name__}"
+        )
+    return mcp_types.CallToolResult(
+        content=[
+            mcp_types.TextContent(type="text", text=json.dumps(result, indent=2))
+        ],
+        structured_content=result,
+        is_error=False,
+    )
+
+
+def build_mcp_server() -> Server:
+    """Build a low-level MCP server whose handlers read the live tool registry."""
+    return Server(
+        MCP_SERVER_NAME,
+        on_list_tools=_list_tools,
+        on_call_tool=_call_tool,
+    )
 
 
 def _create_session_manager() -> StreamableHTTPSessionManager:

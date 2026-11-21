@@ -1,0 +1,481 @@
+"""Integration tests: the MCP mount serves 2026-07-28 and ``initialize`` clients.
+
+A 2026-07-28 request is one self-contained POST (no ``initialize``, no session):
+it carries ``MCP-Protocol-Version`` and ``Mcp-Method`` headers and a ``_meta``
+envelope naming the protocol version and the client capabilities. Dual-era
+clients such as ChatGPT probe with ``server/discover`` first. The requests here
+are built by hand from the wire format, so the tests pin the wire and not the
+SDK client. Every request sets ``follow_redirects=False``.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from dataclasses import dataclass
+
+import pytest
+
+# The ai feature requires the optional `ai` extra (mcp). Skip the whole module
+# when it is not installed so full-suite collection stays green in a dev
+# checkout without the extra.
+pytest.importorskip("mcp")
+
+from fastapi import FastAPI
+from starlette.testclient import TestClient
+
+from fast_domain.ai import registry
+from fast_domain.ai.api import ai_lifespan
+from fast_domain.ai.config import McpExternalAuthConfig
+from fast_domain.config import config
+from fast_domain.testing import create_test_user_with_role, mock_external_idp
+
+RESOURCE = "https://api.example.test/mcp"
+METADATA_URL = "https://api.example.test/.well-known/oauth-protected-resource/mcp"
+GUARD_LOGGER = "fast_domain.ai.api.auth_guard"
+
+MODERN_VERSION = "2026-07-28"
+LEGACY_VERSION = "2025-06-18"
+ACCEPT = "application/json, text/event-stream"
+
+# The 2026-07-28 request envelope (``params._meta``).
+_ENVELOPE = {
+    "io.modelcontextprotocol/protocolVersion": MODERN_VERSION,
+    "io.modelcontextprotocol/clientCapabilities": {},
+    "io.modelcontextprotocol/clientInfo": {"name": "test", "version": "1.0"},
+}
+
+_ECHO_SCHEMA = {
+    "type": "object",
+    "properties": {"value": {"type": "integer"}},
+    "required": ["value"],
+    "additionalProperties": False,
+}
+
+
+def _echo(arguments):
+    return {"ok": True, "arguments": arguments}
+
+
+def _boom(arguments):
+    raise RuntimeError("boom")
+
+
+def _not_a_dict(arguments):
+    return [1, 2]
+
+
+@pytest.fixture
+def ai_enabled():
+    original = config.ai.enable
+    original_registration = config.auth.allow_user_registration
+    config.ai.enable = True
+    config.auth.allow_user_registration = True
+    try:
+        yield
+    finally:
+        config.ai.enable = original
+        config.auth.allow_user_registration = original_registration
+
+
+@pytest.fixture
+def idp(monkeypatch):
+    return mock_external_idp(monkeypatch, audience=RESOURCE)
+
+
+@pytest.fixture
+def external_auth(monkeypatch, idp):
+    external_auth = McpExternalAuthConfig(
+        issuer=idp.issuer,
+        jwks_url=idp.jwks_url,
+        resource=RESOURCE,
+        allowed_subjects=[idp.subject],
+    )
+    monkeypatch.setattr(config.ai, "external_auth", external_auth)
+    return external_auth
+
+
+@pytest.fixture
+def tools(isolated_registry):
+    for name, schema, handler in (
+        ("echo_tool", _ECHO_SCHEMA, _echo),
+        ("boom_tool", {"type": "object", "properties": {}}, _boom),
+        ("list_tool", {"type": "object", "properties": {}}, _not_a_dict),
+    ):
+        registry.register_tool(
+            registry.ToolDefinition(
+                name=name,
+                description=f"Test tool {name}.",
+                input_schema=schema,
+                handler=handler,
+            )
+        )
+
+
+@pytest.fixture
+def guard_log(caplog):
+    with caplog.at_level(logging.INFO, logger=GUARD_LOGGER):
+        yield caplog
+
+
+def _build_app() -> FastAPI:
+    from fast_domain.auth.api.routes import create_auth_router
+
+    app = FastAPI(lifespan=ai_lifespan)
+    app.include_router(create_auth_router())
+    return app
+
+
+@dataclass
+class McpSession:
+    """A client with a bearer token, posting MCP requests without redirects."""
+
+    client: TestClient
+    token: str | None
+
+    def post(self, body, headers=None, path="/mcp", **kwargs):
+        request_headers = {"Accept": ACCEPT}
+        if self.token is not None:
+            request_headers["Authorization"] = f"Bearer {self.token}"
+        request_headers.update(headers or {})
+        return self.client.post(
+            path, json=body, headers=request_headers, follow_redirects=False, **kwargs
+        )
+
+    def modern(
+        self,
+        method,
+        params=None,
+        *,
+        version=MODERN_VERSION,
+        path="/mcp",
+        extra_headers=None,
+        request_id=1,
+    ):
+        """POST a 2026-07-28 request for ``method`` and return the response."""
+        meta = {**_ENVELOPE, "io.modelcontextprotocol/protocolVersion": version}
+        body = {
+            "jsonrpc": "2.0",
+            "id": request_id,
+            "method": method,
+            "params": {**(params or {}), "_meta": meta},
+        }
+        headers = {"MCP-Protocol-Version": version, "Mcp-Method": method}
+        if method == "tools/call":
+            headers["Mcp-Name"] = body["params"]["name"]
+        headers.update(extra_headers or {})
+        return self.post(body, headers, path=path)
+
+    def legacy(self, method, params=None, *, request_id=1, path="/mcp"):
+        """POST an ``initialize``-era request for ``method``."""
+        body = {"jsonrpc": "2.0", "id": request_id, "method": method}
+        if params is not None:
+            body["params"] = params
+        return self.post(body, {"MCP-Protocol-Version": LEGACY_VERSION}, path=path)
+
+
+@pytest.fixture(params=["admin", "external"])
+def mcp(request, ai_enabled, auth_client_factory, external_auth, idp, tools):
+    """A session authorized with a fast-domain admin token or an external token."""
+    client = auth_client_factory(_build_app())
+    with client:
+        if request.param == "admin":
+            auth = create_test_user_with_role(
+                client, email="mcp-modern-admin@example.com", role="admin"
+            )
+            token = auth["access_token"]
+        else:
+            token = idp.mint()
+        yield McpSession(client, token)
+
+
+def _call_result(response) -> dict:
+    """The parts of a ``tools/call`` result a client sees, on either path."""
+    assert response.status_code == 200
+    result = response.json()["result"]
+    return {
+        "content": result["content"],
+        "structuredContent": result.get("structuredContent"),
+        "isError": result["isError"],
+    }
+
+
+def _call_params(name, arguments):
+    params = {"name": name}
+    if arguments is not None:
+        params["arguments"] = arguments
+    return params
+
+
+# --- 2026-07-28 ----------------------------------------------------------------------
+
+
+def test_server_discover_is_answered_with_the_modern_version_and_tools(mcp):
+    response = mcp.modern("server/discover")
+
+    assert response.status_code == 200
+    assert "location" not in response.headers
+    assert "mcp-session-id" not in response.headers
+    result = response.json()["result"]
+    assert MODERN_VERSION in result["supportedVersions"]
+    assert "tools" in result["capabilities"]
+
+
+def test_tools_list_returns_the_registered_tools(mcp):
+    response = mcp.modern("tools/list")
+
+    assert response.status_code == 200
+    tools = response.json()["result"]["tools"]
+    assert [tool["name"] for tool in tools] == [
+        definition.name for definition in registry.get_registered_tools()
+    ]
+    echo = next(tool for tool in tools if tool["name"] == "echo_tool")
+    assert echo["description"] == "Test tool echo_tool."
+    assert echo["inputSchema"] == _ECHO_SCHEMA
+    assert "nextCursor" not in response.json()["result"]
+
+
+def test_tools_call_returns_the_tool_result(mcp):
+    response = mcp.modern("tools/call", _call_params("echo_tool", {"value": 1}))
+
+    expected = {"ok": True, "arguments": {"value": 1}}
+    assert _call_result(response) == {
+        "content": [{"type": "text", "text": json.dumps(expected, indent=2)}],
+        "structuredContent": expected,
+        "isError": False,
+    }
+
+
+# Every case answers the same on the 2026-07-28 path and on the ``initialize`` path,
+# with the texts the 1.x SDK produced.
+_CALL_CASES = [
+    pytest.param(
+        "echo_tool",
+        {"value": 1},
+        {
+            "content": [
+                {
+                    "type": "text",
+                    "text": json.dumps(
+                        {"ok": True, "arguments": {"value": 1}}, indent=2
+                    ),
+                }
+            ],
+            "structuredContent": {"ok": True, "arguments": {"value": 1}},
+            "isError": False,
+        },
+        id="success",
+    ),
+    pytest.param(
+        "no_such_tool",
+        {},
+        {
+            "content": [{"type": "text", "text": "Unknown tool: no_such_tool"}],
+            "structuredContent": None,
+            "isError": True,
+        },
+        id="unknown-tool",
+    ),
+    pytest.param(
+        "echo_tool",
+        {"value": "x"},
+        {
+            "content": [
+                {
+                    "type": "text",
+                    "text": "Input validation error: 'x' is not of type 'integer'",
+                }
+            ],
+            "structuredContent": None,
+            "isError": True,
+        },
+        id="validation-error",
+    ),
+    pytest.param(
+        "echo_tool",
+        None,
+        {
+            "content": [
+                {
+                    "type": "text",
+                    "text": "Input validation error: 'value' is a required property",
+                }
+            ],
+            "structuredContent": None,
+            "isError": True,
+        },
+        id="missing-arguments",
+    ),
+    pytest.param(
+        "boom_tool",
+        {},
+        {
+            "content": [{"type": "text", "text": "boom"}],
+            "structuredContent": None,
+            "isError": True,
+        },
+        id="handler-exception",
+    ),
+    pytest.param(
+        "list_tool",
+        {},
+        {
+            "content": [
+                {"type": "text", "text": "Unexpected return type from tool: list"}
+            ],
+            "structuredContent": None,
+            "isError": True,
+        },
+        id="non-dict-result",
+    ),
+]
+
+
+@pytest.mark.parametrize(("name", "arguments", "expected"), _CALL_CASES)
+def test_tools_call_answers_the_same_on_both_paths(mcp, name, arguments, expected):
+    params = _call_params(name, arguments)
+
+    modern = mcp.modern("tools/call", params)
+    legacy = mcp.legacy("tools/call", params)
+
+    assert _call_result(modern) == expected
+    assert _call_result(legacy) == expected
+
+
+@pytest.mark.parametrize("path", ["/mcp", "/mcp/"])
+def test_both_mount_paths_serve_the_modern_path_without_a_redirect(mcp, path):
+    discover = mcp.modern("server/discover", path=path)
+    listing = mcp.modern("tools/list", path=path)
+    call = mcp.modern(
+        "tools/call", _call_params("echo_tool", {"value": 2}), path=path
+    )
+
+    for response in (discover, listing, call):
+        assert response.status_code == 200
+        assert "location" not in response.headers
+
+
+def test_a_public_host_header_is_not_refused(mcp):
+    host = {"Host": "api.example.test"}
+
+    modern = mcp.modern("server/discover", extra_headers=host)
+    legacy = mcp.post(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": LEGACY_VERSION,
+                "capabilities": {},
+                "clientInfo": {"name": "test", "version": "1.0"},
+            },
+        },
+        host,
+    )
+
+    assert modern.status_code == 200
+    assert legacy.status_code == 200
+
+
+def test_an_unsupported_protocol_version_is_answered_with_the_supported_list(
+    mcp, guard_log
+):
+    response = mcp.modern("tools/list", version="2099-01-01")
+
+    assert response.status_code == 400
+    error = response.json()["error"]
+    assert error["code"] == -32022
+    assert error["message"] == "Unsupported protocol version"
+    assert error["data"]["requested"] == "2099-01-01"
+    assert MODERN_VERSION in error["data"]["supported"]
+    [line] = [
+        record.getMessage()
+        for record in guard_log.records
+        if record.getMessage().startswith("MCP transport answered")
+    ]
+    assert "answered 400 to 'tools/list'" in line
+    assert "Unsupported protocol version" in line
+    assert "protocol_version='2099-01-01'" in line
+
+
+def test_an_unsupported_version_header_without_an_envelope_is_an_invalid_request(mcp):
+    # The SDK checks the envelope before the version, so a bare header is answered
+    # with the missing envelope and not with the supported list.
+    response = mcp.post(
+        {"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+        {"MCP-Protocol-Version": "2099-01-01"},
+    )
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == -32602
+
+
+def test_a_request_body_over_four_mebibytes_is_refused(mcp):
+    body = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "ping",
+        "params": {"pad": "x" * (4 << 20)},
+    }
+
+    response = mcp.post(body, {"MCP-Protocol-Version": MODERN_VERSION})
+
+    assert response.status_code == 413
+
+
+# --- initialize ----------------------------------------------------------------------
+
+
+def test_the_initialize_path_still_works(mcp):
+    initialize = mcp.post(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": LEGACY_VERSION,
+                "capabilities": {},
+                "clientInfo": {"name": "test", "version": "1.0"},
+            },
+        }
+    )
+    initialized = mcp.post(
+        {"jsonrpc": "2.0", "method": "notifications/initialized"},
+        {"MCP-Protocol-Version": LEGACY_VERSION},
+    )
+    listing = mcp.legacy("tools/list", request_id=2)
+    call = mcp.legacy("tools/call", _call_params("echo_tool", {"value": 3}), request_id=3)
+
+    assert initialize.status_code == 200
+    result = initialize.json()["result"]
+    assert result["protocolVersion"] == LEGACY_VERSION
+    assert result["serverInfo"]["name"] == "fast-domain-ai"
+    assert initialized.status_code == 202
+    assert listing.status_code == 200
+    assert {tool["name"] for tool in listing.json()["result"]["tools"]} == {
+        "echo_tool",
+        "boom_tool",
+        "list_tool",
+    }
+    assert call.status_code == 200
+    assert call.json()["result"]["structuredContent"] == {
+        "ok": True,
+        "arguments": {"value": 3},
+    }
+
+
+# --- the guard -----------------------------------------------------------------------
+
+
+def test_an_anonymous_server_discover_is_answered_by_the_guard(
+    ai_enabled, auth_client_factory, external_auth, tools
+):
+    client = auth_client_factory(_build_app())
+    with client:
+        response = McpSession(client, None).modern("server/discover")
+
+    assert response.status_code == 401
+    assert "location" not in response.headers
+    assert response.headers["www-authenticate"] == (
+        f'Bearer resource_metadata="{METADATA_URL}"'
+    )

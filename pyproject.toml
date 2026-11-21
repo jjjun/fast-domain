@@ -39,7 +39,8 @@ postgres-async = ["asyncpg>=0.31,<0.32"]
 screenshots = ["playwright>=1.60.0,<2.0"]
 arq = ["arq>=0.28.0,<0.29.0"]
 ai = [
-    "mcp>=1.30.0,<2",
+    "mcp>=2.3.0,<3",
+    "jsonschema>=4.20.0",
 ]
 # yt-dlp has no upper bound because YouTube changes require current releases.
 youtube = ["yt-dlp[default]>=2026.7.4", "bgutil-ytdlp-pot-provider==1.3.2"]
@@ -57,7 +58,8 @@ all = [
     "asyncpg>=0.31,<0.32",
     "playwright>=1.60.0,<2.0",
     "arq>=0.28.0,<0.29.0",
-    "mcp>=1.30.0,<2",
+    "mcp>=2.3.0,<3",
+    "jsonschema>=4.20.0",
     "yt-dlp[default]>=2026.7.4",
     "bgutil-ytdlp-pot-provider==1.3.2",
 ]

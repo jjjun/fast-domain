@@ -77,7 +77,9 @@ fast_domain/ai/
 - **server.py**: レジストリを low-level MCP `Server` にブリッジする。`build_mcp_server()`
   は transport 非依存で、HTTP は `StreamableHTTPSessionManager` に、stdio は SDK の
   stdio transport に同じ server を載せる。sync ハンドラはワーカースレッドへ退避し、
-  ブロッキング DB 処理がイベントループを止めないようにする。
+  ブロッキング DB 処理がイベントループを止めないようにする。`mcp` 2.x は引数の
+  `inputSchema` 検証も、ハンドラ例外の error result 化も行わないため、どちらも
+  `server.py` が行う（[依存関係](#依存関係) 参照）。
 - **api/auth_guard.py**: FastAPI の `Depends` は ASGI `Mount` には効かないため、
   **HTTP mount のみ** を ASGI ガードで保護。REST のタスク系エンドポイントと同じ
   `admin` ロールを要求し、同じ JWT strategy / user manager を再利用する。
@@ -284,12 +286,50 @@ Codex などの MCP client から使う場合は、クライアント設定の `
 ## 依存関係
 
 MCP サーバライブラリは公式の `mcp` Python SDK を採用し、オプションの extra
-`ai` の下にピン留めしています（AI を使わないインストールを軽量に保つため）。
+`ai` の下に `mcp>=2.3.0,<3` でピン留めしています（AI を使わないインストールを
+軽量に保つため）。`server.py` が直接 import する `jsonschema>=4.20.0` も、SDK の
+推移依存に頼らず同じ extra に明示しています。
 HTTP mount でも `fast-domain-mcp` でも、この extra のインストールが前提です。
 
 ```bash
 pip install fast-domain[ai]
 ```
+
+下流リポジトリは、fast-domain の pin をこの変更より後ろへ進めるとき、`mcp` 2.x
+（と `jsonschema`）も解決できる必要があります。`mcp` 1.x のままの環境では
+`fast_domain.ai.server` を import できません。
+
+### 対応する protocol revision
+
+- **2026-07-28**: `initialize` もセッションもない、1 リクエストで完結する revision。
+  `server/discover`、`tools/list`、`tools/call` に答える。ChatGPT のような両対応の
+  クライアントは、最初にこの revision で `server/discover` を投げ、`initialize` へ
+  のフォールバックを要さずにセッションを始められる。
+- **2024-11-05、2025-03-26、2025-06-18、2025-11-25**: これまでどおり `initialize`
+  ハンドシェイク経由で、同じ server から配信する。クライアント側の設定は不要。
+- 上記以外の `MCP-Protocol-Version` は `400`（`-32022`、対応 version の一覧つき）。
+  2026-07-28 の経路では、SDK は version より先に `params._meta` の envelope と
+  `Mcp-Method` / `Mcp-Name` ヘッダを検査するため、envelope のない要求は version
+  不明ではなく `-32602` の `400` になる。
+
+transport の設定は従来どおり `StreamableHTTPSessionManager(json_response=True,
+stateless=True)` で、`security_settings` は未設定にしている（Host ヘッダ=DNS
+rebinding の検査はオフのまま。公開ホスト名で `421` にならない）。2.x で増えた引数は
+既定値のままで、要求 body の上限 **4 MiB**（超過は `413`）はその既定値に由来する。
+
+`tools/call` の結果と error 文言は 1.x から変わらない。どの失敗も `isError` が真で
+text が 1 つの tool error result として返り、2026-07-28 と `initialize` のどちらの
+経路でも同一になる。
+
+| 条件 | text |
+|---|---|
+| 未登録の tool | `Unknown tool: <name>` |
+| `arguments` が `inputSchema` に合わない（省略時は `{}`） | `Input validation error: <jsonschema の message>` |
+| ハンドラが例外を送出 | `str(exc)` |
+| 結果が dict でない（JSON 安全化の後） | `Unexpected return type from tool: <型名>` |
+
+dict の結果は `structuredContent` と、`json.dumps(result, indent=2)` の text 1 つ
+になる。tool のハンドラは、今までどおり検証済みの引数 dict を受け取る。
 
 fast-domain の checkout で開発・テストする場合は、素の `uv sync` や
 `uv sync --extra ai` ではなく `uv sync --all-extras --dev` を使います
@@ -307,8 +347,12 @@ fast-domain の checkout で開発・テストする場合は、素の `uv sync`
   `tool_packages` の import によって下流ツールがレジストリに現れること。
   `external_auth` の挙動（metadata route、challenge、外部 token の 200/401/403/503）は
   `test_external_auth_mount.py`。`mount_path` ちょうど（末尾スラッシュなし）が
-  redirect なしで guard に届くことは `test_mount_exact_path.py`。
+  redirect なしで guard に届くことは `test_mount_exact_path.py`。2026-07-28 の経路
+  （`server/discover`・`tools/list`・`tools/call`）と `initialize` の経路が同じ結果と
+  error 文言を返すことは `test_modern_protocol.py`（admin token と外部 token の両方）。
   `tests/integration_tests/ai/`
+- Unit: `tools/call` の各規則（未登録・省略 `arguments`・検証 error・ハンドラ例外・
+  dict でない結果・sync ハンドラのワーカースレッド実行）は `test_server_tools.py`。
 - 下流の config hook の配線テストには `fast_domain.testing.mock_external_idp`
   を使う（[External IdP auth](#testing-external-auth) 参照）。
 
@@ -622,7 +666,10 @@ MCP transport answered <status> to <rpc>: <detail>; protocol_version=<v>, accept
   the `detail` of a JSON object, else the first 200 bytes of the body. A
   validation error carries the values that failed; every `input_value=...` in it
   is replaced with `input_value=<redacted>`, so the cause stays readable
-  (`input_type=str`) without the client's data.
+  (`input_type=str`) without the client's data. The 2.x SDK opens a validation
+  message with a four-member union header, so the 200-character cap on the logged
+  detail usually ends the line before the first `input_value`; the line then names
+  the failing field (`JSONRPCRequest.params`) and the kind of error.
 - `protocol_version`, `accept` and `content_type` are the request headers, or
   `None` when absent.
 

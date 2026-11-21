@@ -95,9 +95,9 @@ async def test_memory_transport_calls_registered_sync_tool(monkeypatch):
 
             task_group.cancel_scope.cancel()
 
-    assert result.isError is False
-    assert result.structuredContent == {"ok": True, "arguments": {"value": 1}}
-    assert json.loads(result.content[0].text) == result.structuredContent
+    assert result.is_error is False
+    assert result.structured_content == {"ok": True, "arguments": {"value": 1}}
+    assert json.loads(result.content[0].text) == result.structured_content
 
 
 async def test_memory_transport_serializes_datetime_tool_result(monkeypatch):
@@ -140,12 +140,51 @@ async def test_memory_transport_serializes_datetime_tool_result(monkeypatch):
 
             task_group.cancel_scope.cancel()
 
-    assert result.isError is False
+    assert result.is_error is False
     payload = json.loads(result.content[0].text)
     assert payload == {
         "created_at": moment.isoformat(),
         "items": [{"updated_at": moment.isoformat()}],
     }
+
+
+async def test_run_stdio_serves_the_shared_server_over_the_stdio_streams(monkeypatch):
+    from contextlib import asynccontextmanager
+
+    from fast_domain.ai import stdio
+
+    @mcp_tool(
+        name="stdio_probe_tool",
+        description="A tool served over the stdio streams.",
+        input_schema={"type": "object", "properties": {}},
+    )
+    def stdio_probe_tool(arguments):
+        return {"served": "stdio"}
+
+    async with create_client_server_memory_streams() as (
+        client_streams,
+        server_streams,
+    ):
+
+        @asynccontextmanager
+        async def fake_stdio_server():
+            yield server_streams
+
+        monkeypatch.setattr(stdio, "stdio_server", fake_stdio_server)
+
+        async with anyio.create_task_group() as task_group:
+            task_group.start_soon(stdio._run_stdio)
+            async with ClientSession(client_streams[0], client_streams[1]) as session:
+                init = await session.initialize()
+                listing = await session.list_tools()
+                result = await session.call_tool("stdio_probe_tool", {})
+
+            task_group.cancel_scope.cancel()
+
+    assert init.server_info.name == "fast-domain-ai"
+    assert [tool.name for tool in listing.tools] == ["stdio_probe_tool"]
+    assert result.is_error is False
+    assert result.structured_content == {"served": "stdio"}
 
 
 def test_main_registers_tools_before_starting_stdio(monkeypatch):
