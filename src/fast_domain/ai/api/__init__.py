@@ -9,6 +9,8 @@ Responsibilities (performed once at app startup via ``ai_lifespan``):
    ``assets.task_packages`` resolution).
 3. Mount the auth-guarded MCP streamable HTTP ASGI app at
    ``config.ai.mount_path``.
+4. When ``config.ai.external_auth`` is set, validate it, give it to the guard
+   and publish the RFC 9728 protected resource metadata route.
 
 The session manager task group is owned by ``server.mcp_session_lifespan``,
 which this lifespan wraps.
@@ -24,6 +26,8 @@ from starlette.routing import Mount
 
 from fast_domain import get_fast_domain_logger
 from fast_domain.ai.api.auth_guard import AuthGuardASGIApp
+from fast_domain.ai.api.protected_resource import register_metadata_route
+from fast_domain.ai.config import McpExternalAuthConfig
 from fast_domain.ai.server import handle_streamable_http, mcp_session_lifespan
 from fast_domain.config import config
 
@@ -56,21 +60,47 @@ def _is_already_mounted(app: Any, mount_path: str) -> bool:
     return False
 
 
-def mount_ai_app(app: Any, cfg: Any) -> None:
-    """Mount the auth-guarded MCP ASGI app at ``config.ai.mount_path``."""
+def mount_ai_app(
+    app: Any,
+    cfg: Any,
+    external_auth: McpExternalAuthConfig | None = None,
+) -> None:
+    """Mount the auth-guarded MCP ASGI app at ``config.ai.mount_path``.
+
+    ``external_auth`` is the bundle for this mount; ``setup_ai_feature`` passes
+    ``config.ai.external_auth`` in. Without it only fast-domain admin tokens are
+    accepted.
+    """
     mount_path = cfg.ai.mount_path
     if _is_already_mounted(app, mount_path):
         return
-    app.mount(mount_path, AuthGuardASGIApp(handle_streamable_http))
+    app.mount(mount_path, AuthGuardASGIApp(handle_streamable_http, external_auth))
     logger.info("Mounted MCP server at %s", mount_path)
+
+
+def validate_external_auth(cfg: Any, external_auth: McpExternalAuthConfig) -> None:
+    """Fail startup when ``external_auth`` is misconfigured (every environment)."""
+    problems = external_auth.validate(
+        auth_issuer=cfg.auth.access_token_issuer,
+        allow_http_loopback=not cfg.auth.is_production_env(cfg.exec_env),
+    )
+    if problems:
+        raise RuntimeError(
+            "Invalid config.ai.external_auth: " + "; ".join(problems) + "."
+        )
 
 
 def setup_ai_feature(app: Any, cfg: Any | None = None) -> None:
     """Register tools and mount the MCP app (idempotent)."""
     cfg = cfg or config
     cfg.validate_http_security()
+    external_auth = cfg.ai.external_auth
+    if external_auth is not None:
+        validate_external_auth(cfg, external_auth)
     register_ai_tools(cfg)
-    mount_ai_app(app, cfg)
+    mount_ai_app(app, cfg, external_auth)
+    if external_auth is not None:
+        register_metadata_route(app, external_auth)
 
 
 @contextlib.asynccontextmanager
@@ -86,4 +116,5 @@ __all__ = [
     "mount_ai_app",
     "register_ai_tools",
     "setup_ai_feature",
+    "validate_external_auth",
 ]

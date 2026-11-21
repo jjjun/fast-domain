@@ -111,6 +111,7 @@ fast-domain が利用する共通処理は basekit 側を基準にします。
 ### AI (MCP) を触るとき
 
 - [AI (MCP) Guide](./ai/README.md)
+- [ChatGPT web with Auth0](./ai/chatgpt_auth0.md)
 
 ### 横断的な仕組みを確認するとき
 

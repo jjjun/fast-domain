@@ -9,7 +9,7 @@ from repom.config import RepomConfig
 from repom.postgres.config import PgAdminConfig, PostgresConfig
 from repom.redis.config import RedisConfig
 
-from fast_domain.ai.config import AiConfig
+from fast_domain.ai.config import AiConfig, McpExternalAuthConfig
 from fast_domain.arq.config import ArqConfig
 from fast_domain.assets.config import AssetConfig
 from fast_domain.auth.config import AuthConfig, GoogleSignupProfile, TenantMount
@@ -110,6 +110,76 @@ def test_fast_domain_checks_skip_outside_production(monkeypatch):
     assert check_ai_mcp(_context(is_prod=False)) == []
     assert check_cors(_context(is_prod=False)) == []
     assert check_auth_flags(_context(is_prod=False)) == []
+
+
+def _set_ai_config(monkeypatch, ai):
+    monkeypatch.setattr(
+        "fast_domain.security_check.checks.ai.fast_domain_config",
+        SimpleNamespace(ai=ai),
+    )
+
+
+def test_ai_mcp_check_passes_when_disabled_in_production(monkeypatch):
+    _set_ai_config(monkeypatch, AiConfig(enable=False))
+
+    results = check_ai_mcp(_context())
+
+    assert [result.status for result in results] == ["PASS"]
+
+
+def test_ai_mcp_check_passes_when_disabled_even_if_allowed(monkeypatch):
+    _set_ai_config(monkeypatch, AiConfig(enable=False, allow_in_production=True))
+
+    assert [result.status for result in check_ai_mcp(_context())] == ["PASS"]
+
+
+def test_ai_mcp_check_fails_when_enabled_without_the_production_opt_in(monkeypatch):
+    _set_ai_config(
+        monkeypatch,
+        AiConfig(
+            enable=True,
+            mount_path="/internal-mcp",
+            external_auth=McpExternalAuthConfig(),
+        ),
+    )
+
+    results = check_ai_mcp(_context())
+
+    assert [result.status for result in results] == ["FAIL"]
+    assert results[0].detail == "config.ai.enable=True; mount_path='/internal-mcp'"
+
+
+@pytest.mark.parametrize(
+    ("external_auth", "expected"),
+    [
+        (None, "external_auth not configured"),
+        (McpExternalAuthConfig(), "external_auth configured"),
+    ],
+)
+def test_ai_mcp_check_passes_with_the_production_opt_in(
+    monkeypatch, external_auth, expected
+):
+    _set_ai_config(
+        monkeypatch,
+        AiConfig(
+            enable=True,
+            allow_in_production=True,
+            mount_path="/internal-mcp",
+            external_auth=external_auth,
+        ),
+    )
+
+    results = check_ai_mcp(_context())
+
+    assert [result.status for result in results] == ["PASS"]
+    assert "/internal-mcp" in results[0].detail
+    assert expected in results[0].detail
+
+
+def test_ai_mcp_check_is_a_no_op_outside_production_with_the_opt_in(monkeypatch):
+    _set_ai_config(monkeypatch, AiConfig(enable=True, allow_in_production=True))
+
+    assert check_ai_mcp(_context(is_prod=False)) == []
 
 
 def test_auth_checks_reuse_production_safety_validation(monkeypatch, set_auth_config):

@@ -38,6 +38,7 @@ egress profile at initialization.
 | `yt-dlp` media downloads | `assets` | N/A | Yes; credentialed proxy limitations apply to ffmpeg HTTPS media |
 | Stored-media `ffprobe` verification | None | N/A | No; input protocol is limited to local files |
 | Google OAuth token exchange and JWKS | `auth` | Route-only | Yes, explicitly configured |
+| MCP external IdP JWKS (`config.ai.external_auth.jwks_url`) | `auth` | Route-only | Yes, explicitly configured |
 | Auth doctor JWKS probe | None | No | Not profile-routed; follows ambient proxy env |
 
 fast-domain passes the assets proxy to the `yt-dlp` child process itself. Do not

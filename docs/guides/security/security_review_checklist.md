@@ -291,8 +291,8 @@ route/task/model の inventory を作らないでください。
 
 - 性質: HTTP MCP mount は admin guard と startup auth validation を維持する。stdio はローカル OS trust boundary として扱い、configured tool packages と raw logs を untrusted data とする。
 - 対象面: ASGI mount、stdio server、custom tool packages、task/error log tools。
-- 根拠: `docs/guides/ai/README.md`、`src/fast_domain/ai/api/auth_guard.py`、`src/fast_domain/ai/stdio.py`、`src/fast_domain/ai/tools/`、`tests/integration_tests/ai/test_ai_mount.py`、`tests/unit_tests/ai/`。
-- 確認方法: auth disabled/missing key、anonymous/non-admin/admin HTTP request、tool package imports、stdio local launch、safe view/raw quarantine boundary を確認する。
+- 根拠: `docs/guides/ai/README.md`、`src/fast_domain/ai/api/auth_guard.py`、`src/fast_domain/ai/api/external_auth.py`、`src/fast_domain/auth/jwks_cache.py`、`src/fast_domain/ai/stdio.py`、`src/fast_domain/ai/tools/`、`tests/integration_tests/ai/test_ai_mount.py`、`tests/integration_tests/ai/test_external_auth_mount.py`、`tests/unit_tests/ai/`。
+- 確認方法: auth disabled/missing key、anonymous/non-admin/admin HTTP request、tool package imports、stdio local launch、safe view/raw quarantine boundary を確認する。`config.ai.external_auth` 設定時は外部 token の経路も確認する: valid、expired、wrong audience、wrong issuer、algorithm confusion (`alg: none`、公開鍵を HMAC secret にした HS256)、subject allowlist、required scope、REST route が外部 token を拒否すること。
 - 結果: `未確認` / 証拠: —
 
 ### ARQ-01 — worker registry と Redis job arguments

@@ -867,6 +867,9 @@ Tests can fake authorization-code exchanges with
 handler receives the token endpoint URL and form data, returns an
 `httpx.Response`, and the helper returns the captured requests. This is the
 supported test seam; do not monkeypatch the route module's `httpx.AsyncClient`.
+The counterpart for the MCP external IdP is
+`fast_domain.testing.mock_external_idp(monkeypatch)` (see
+[External IdP auth](../ai/README.md#testing-external-auth)).
 
 The link model intentionally does not inherit from fastapi-users'
 `SQLAlchemyBaseOAuthAccountTable`. That table requires provider access-token
@@ -1295,6 +1298,19 @@ as a backstop that clients do not normally see;
 still evaluated with the built-in role hierarchy (`admin` > `user`), checked
 after the tenant check. See the
 [Tenants guide](./tenants.md#stream-safe-auth-with-tenants) for an example.
+
+## External IdP Tokens (MCP Guard Only)
+
+When `config.ai.external_auth` is set, the HTTP MCP mount additionally accepts a
+JWT access token issued by an external IdP (for example Auth0, for ChatGPT web).
+Such tokens are accepted by the MCP guard only: they are not fast-domain access
+tokens, no `auth_users` row is read or written for them, and every REST route
+(for example `GET /auth/me`) and every `resolve_stream_auth_user()` caller
+rejects them with `401`. fast-domain is an OAuth protected resource, not an
+authorization server. See [External IdP auth](../ai/README.md#external-idp-auth).
+
+Google sign-in and the MCP external IdP verifier share one JWKS cache,
+`fast_domain/auth/jwks_cache.py`.
 
 ## Dependencies
 

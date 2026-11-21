@@ -2,19 +2,21 @@
 
 from __future__ import annotations
 
-import asyncio
 import hmac
 import logging
-import time
 from dataclasses import dataclass
 from typing import Any
 
-import httpx
 import jwt
 
 from fast_domain.auth.config import AuthConfig
-from fast_domain.egress.config import EGRESS_PROFILE_AUTH
-from fast_domain.egress.httpx_client import build_routed_async_httpx_client
+from fast_domain.auth.jwks_cache import (
+    JWKSKeyNotFoundError,
+    JWKSUnavailableError,
+    fetch_jwks,
+    load_jwks_key,
+    reset_jwks_cache,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -24,7 +26,6 @@ GOOGLE_EMAIL_NOT_VERIFIED = "GOOGLE_EMAIL_NOT_VERIFIED"
 GOOGLE_DOMAIN_NOT_ALLOWED = "GOOGLE_DOMAIN_NOT_ALLOWED"
 GOOGLE_JWKS_UNAVAILABLE = "GOOGLE_JWKS_UNAVAILABLE"
 GOOGLE_TOKEN_LEEWAY_SECONDS = 60
-GOOGLE_JWKS_REFRESH_COOLDOWN_SECONDS = 60
 GOOGLE_HTTP_TIMEOUT_SECONDS = 10.0
 
 
@@ -46,93 +47,22 @@ class GoogleIdentityError(ValueError):
         self.reason = reason
 
 
-@dataclass
-class _JWKSCacheEntry:
-    keys: dict[str, Any]
-    fetched_at: float
-    last_forced_refresh_at: float | None = None
-
-
-_jwks_cache: dict[str, _JWKSCacheEntry] = {}
-_jwks_locks: dict[str, asyncio.Lock] = {}
-
-
-async def _fetch_google_jwks(url: str) -> dict[str, Any]:
-    async with build_routed_async_httpx_client(
-        profile=EGRESS_PROFILE_AUTH,
-        timeout=GOOGLE_HTTP_TIMEOUT_SECONDS,
-    ) as client:
-        response = await client.get(url, timeout=GOOGLE_HTTP_TIMEOUT_SECONDS)
-        response.raise_for_status()
-        return response.json()
-
-
-def _parse_jwks(payload: Any) -> dict[str, Any]:
-    if not isinstance(payload, dict):
-        raise GoogleIdentityError(GOOGLE_JWKS_UNAVAILABLE)
-    keys = payload.get("keys")
-    if not isinstance(keys, list):
-        raise GoogleIdentityError(GOOGLE_JWKS_UNAVAILABLE)
-
-    parsed: dict[str, Any] = {}
-    for jwk in keys:
-        if not isinstance(jwk, dict):
-            continue
-        kid = jwk.get("kid")
-        if not isinstance(kid, str) or not kid:
-            continue
-        try:
-            parsed[kid] = jwt.algorithms.RSAAlgorithm.from_jwk(jwk)
-        except (KeyError, TypeError, ValueError):
-            continue
-    if not parsed:
-        raise GoogleIdentityError(GOOGLE_JWKS_UNAVAILABLE)
-    return parsed
-
-
-async def _fetch_and_parse_jwks(url: str) -> dict[str, Any]:
-    try:
-        payload = await _fetch_google_jwks(url)
-    except (httpx.HTTPError, ValueError) as exc:
-        raise GoogleIdentityError(GOOGLE_JWKS_UNAVAILABLE) from exc
-    return _parse_jwks(payload)
+async def _fetch_google_jwks(url: str) -> Any:
+    return await fetch_jwks(url)
 
 
 async def _load_jwks_key(kid: str, auth_config: AuthConfig) -> Any:
-    url = auth_config.google_jwks_url
-    ttl = max(0, auth_config.google_jwks_cache_seconds)
-    lock = _jwks_locks.setdefault(url, asyncio.Lock())
-
-    async with lock:
-        now = time.monotonic()
-        entry = _jwks_cache.get(url)
-        if entry is None or now - entry.fetched_at >= ttl:
-            last_forced_refresh_at = (
-                entry.last_forced_refresh_at if entry is not None else None
-            )
-            entry = _JWKSCacheEntry(
-                keys=await _fetch_and_parse_jwks(url),
-                fetched_at=now,
-                last_forced_refresh_at=last_forced_refresh_at,
-            )
-            _jwks_cache[url] = entry
-
-        key = entry.keys.get(kid)
-        if key is not None:
-            return key
-
-        if (
-            entry.last_forced_refresh_at is None
-            or now - entry.last_forced_refresh_at >= GOOGLE_JWKS_REFRESH_COOLDOWN_SECONDS
-        ):
-            entry.last_forced_refresh_at = now
-            entry.keys = await _fetch_and_parse_jwks(url)
-            entry.fetched_at = now
-            key = entry.keys.get(kid)
-            if key is not None:
-                return key
-
-    raise GoogleIdentityError(GOOGLE_ID_TOKEN_INVALID)
+    try:
+        return await load_jwks_key(
+            auth_config.google_jwks_url,
+            kid,
+            ttl_seconds=auth_config.google_jwks_cache_seconds,
+            fetch=_fetch_google_jwks,
+        )
+    except JWKSUnavailableError as exc:
+        raise GoogleIdentityError(GOOGLE_JWKS_UNAVAILABLE) from exc
+    except JWKSKeyNotFoundError as exc:
+        raise GoogleIdentityError(GOOGLE_ID_TOKEN_INVALID) from exc
 
 
 def _optional_string(claims: dict[str, Any], name: str) -> str | None:
@@ -225,8 +155,7 @@ async def verify_google_id_token(
 
 
 def _reset_google_jwks_cache() -> None:
-    _jwks_cache.clear()
-    _jwks_locks.clear()
+    reset_jwks_cache()
 
 
 __all__ = [

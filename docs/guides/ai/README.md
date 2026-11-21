@@ -24,6 +24,8 @@ class AiConfig:
     tool_packages: list[str] = field(default_factory=list)
     expose_builtin_task_log_tools: bool = True
     expose_builtin_error_log_tools: bool = True
+    external_auth: McpExternalAuthConfig | None = None
+    allow_in_production: bool = False
 ```
 
 | フィールド | 意味 |
@@ -34,17 +36,21 @@ class AiConfig:
 | `tool_packages` | 下流リポジトリが追加するツールパッケージ（import 副作用で登録） |
 | `expose_builtin_task_log_tools` | 組み込みのタスクログツールを登録するか |
 | `expose_builtin_error_log_tools` | 組み込みのエラーログツールを登録するか。`config.errorlog.enable` も真のときだけ登録される |
+| `external_auth` | 外部 IdP の access token を HTTP mount で受け付ける設定（`McpExternalAuthConfig`）。既定の `None` では挙動は何も変わらない。[External IdP auth](#external-idp-auth) 参照 |
+| `allow_in_production` | 本番で HTTP mount を有効にする明示的な opt-in。`check_ai_mcp` の判定だけを変え、起動の挙動は変えない（[Security Check Guide](../security_check.md) 参照） |
 
 `config.ai.enable = True` のとき、`config.get_router_paths()` に
 `fast_domain.ai.api` が含まれ、アプリ起動時の lifecycle hook
 （`ai_lifespan`）が次を行います。
 
-1. `config.validate_http_security()` を呼び、auth が使えない構成なら起動を失敗させる
+1. `config.validate_http_security()` を呼び、auth が使えない構成なら起動を失敗させる。
+   `config.ai.external_auth` が設定されていれば、その設定も検証して不正なら起動を失敗させる
 2. `expose_builtin_task_log_tools` が真なら組み込みのタスクログツールを登録。
    `expose_builtin_error_log_tools` と `config.errorlog.enable` がどちらも真なら
    組み込みのエラーログツールも登録
 3. `tool_packages` の各パッケージを import して下流ツールを登録
-4. auth でガードした MCP ASGI アプリを `mount_path` に mount
+4. auth でガードした MCP ASGI アプリを `mount_path` に mount。`external_auth` が
+   設定されていれば、protected resource metadata の route も登録する
 5. MCP セッションマネージャ（streamable HTTP のタスクグループ）を起動
 
 ## アーキテクチャ
@@ -57,7 +63,9 @@ fast_domain/ai/
 ├── stdio.py             # ローカル専用のスタンドアロン stdio runner
 ├── api/
 │   ├── __init__.py      # ツール登録 + mount + ai_lifespan のオーケストレーション
-│   └── auth_guard.py    # mount に REST 同等の auth を適用する ASGI ガード（HTTP mount 専用）
+│   ├── auth_guard.py    # mount に REST 同等の auth を適用する ASGI ガード（HTTP mount 専用）
+│   ├── external_auth.py # 外部 IdP の JWT access token 検証（PyJWT、HTTP 経路から遅延 import）
+│   └── protected_resource.py # RFC 9728 metadata route と WWW-Authenticate の組み立て
 └── tools/
     ├── task_logs.py     # 組み込みの読み取り専用タスクログツール
     └── error_logs.py    # 組み込みの読み取り専用エラーログツール
@@ -77,6 +85,10 @@ fast_domain/ai/
   匿名リクエストを子 ASGI アプリへ通さない（`setup_ai_feature` が
   `config.validate_http_security()` を呼ぶため、auth 無効のままでは mount 自体も失敗する。
   [Authentication Requirement](#authentication-requirement) 参照）。
+- **api/external_auth.py / api/protected_resource.py**: `external_auth` 設定時だけ使われる、
+  外部 IdP の token 検証と RFC 9728 metadata。署名鍵の取得とキャッシュは
+  `fast_domain/auth/jwks_cache.py`（Google ID token 検証と共有）。詳細は
+  [External IdP auth](#external-idp-auth) 参照。
 - **stdio.py**: 同じレジストリと `build_mcp_server()` を SDK の stdio transport で
   実行する。FastAPI/ASGI には依存しない。
 
@@ -293,7 +305,10 @@ fast-domain の checkout で開発・テストする場合は、素の `uv sync`
 - Integration: `config.ai.enable=True` で `mount_path` に mount されること、
   auth enforcement（未認証は 401、非 admin は 403、admin は 200）、
   `tool_packages` の import によって下流ツールがレジストリに現れること。
-  `tests/integration_tests/ai/`
+  `external_auth` の挙動（metadata route、challenge、外部 token の 200/401/403/503）は
+  `test_external_auth_mount.py`。`tests/integration_tests/ai/`
+- 下流の config hook の配線テストには `fast_domain.testing.mock_external_idp`
+  を使う（[External IdP auth](#testing-external-auth) 参照）。
 
 ai/MCP テストは optional な `ai` extra（`mcp`）が必要です。dev グループには
 `mcp` を含めていないため、まず extra を導入してから実行します。extra 未導入の
@@ -314,16 +329,219 @@ uv run pytest tests/unit_tests/ai tests/integration_tests/ai
 - [Config Hook Guide](../config_hook.md)
 - [Tracked Task](../invoke/tracked_task.md)
 - [Repository Pattern Guide](../repository_pattern_guide.md)
+- [ChatGPT web with Auth0](./chatgpt_auth0.md)
 
 ## Authentication Requirement
 
-The HTTP MCP mount is always admin-only. Enabling `config.ai.enable=True`
-requires working fast-domain authentication: auth must be enabled, JWT key
-material must be configured, and Bearer or Cookie transport must be enabled.
-Otherwise application assembly fails and `/mcp` is not mounted. The MCP guard
-never forwards an anonymous request to the child ASGI app.
-The mount rejects WebSocket upgrades; only the HTTP methods of the Streamable
-HTTP transport are served.
+The HTTP MCP mount accepts fast-domain access tokens of `admin` users only.
+Enabling `config.ai.enable=True` requires working fast-domain authentication:
+auth must be enabled, JWT key material must be configured, and Bearer or Cookie
+transport must be enabled. Otherwise application assembly fails and `/mcp` is
+not mounted. The MCP guard never forwards an anonymous request to the child ASGI
+app. The mount rejects WebSocket upgrades; only the HTTP methods of the
+Streamable HTTP transport are served.
+
+`config.ai.external_auth` adds a second credential path for access tokens issued
+by an external IdP; it does not replace the one above and does not relax the
+requirement. See [External IdP auth](#external-idp-auth).
+
+## External IdP auth
+
+ChatGPT web (custom MCP server / plugin) cannot present a fast-domain access
+token, a static bearer token, an API key or a custom header. The only credential
+it attaches is an access token that it obtained itself through an OAuth 2.1
+authorization-code flow with PKCE. Clients that send a static bearer token
+(Codex over HTTP, scripts) keep working unchanged.
+
+fast-domain does not become an OAuth authorization server. An external IdP
+(Auth0 first) is the authorization server; fast-domain is an OAuth **protected
+resource** only: it publishes RFC 9728 metadata and validates a JWT access token
+against the IdP JWKS. Which IdP is used, its registration, and who is allowed is
+deployment policy that the downstream application sets in its config hook (the
+same split as Google sign-in). For the Auth0 setup walkthrough see
+[ChatGPT web with Auth0](./chatgpt_auth0.md).
+
+With `config.ai.external_auth` unset (the default) nothing changes: same routes,
+same status codes, same response headers and bodies, no `WWW-Authenticate`.
+
+### Flow
+
+1. The client calls the MCP URL without a token and expects `401` with
+   `WWW-Authenticate: Bearer resource_metadata="<url>"`.
+2. It fetches the protected resource metadata and reads `resource` and
+   `authorization_servers`.
+3. It runs authorization code + PKCE against the authorization server and sends
+   `resource=<the metadata resource value>` (RFC 8707). The IdP copies that value
+   into the token `aud`.
+4. It calls the MCP URL with `Authorization: Bearer <IdP access token>`.
+
+### Configuration
+
+```python
+from fast_domain.ai.config import McpExternalAuthConfig
+
+def hook_config(config):
+    config.ai.enable = True
+    config.ai.allow_in_production = True
+    config.ai.external_auth = McpExternalAuthConfig(
+        issuer="https://tenant.example.auth0.com/",
+        jwks_url="https://tenant.example.auth0.com/.well-known/jwks.json",
+        resource="https://api.example.com/mcp",
+        allowed_subjects=["auth0|0123456789abcdef"],
+    )
+    return config
+```
+
+| Field | Meaning |
+| --- | --- |
+| `issuer` | Expected `iss` claim, compared as an exact string. No trailing-slash normalization (Auth0 issuers end with `/`). Also the single entry of `authorization_servers` in the metadata. |
+| `jwks_url` | Where signing keys are fetched. Set explicitly (copy it from the IdP discovery document); fast-domain does not fetch the discovery document. |
+| `resource` | Canonical public URL of the MCP endpoint, for example `https://api.example.com/mcp`. Published as `resource` in the metadata and required in the token `aud`. Exact string comparison. |
+| `allowed_subjects` | Exact `sub` values that may use the mount. |
+| `required_scopes` | Every listed scope must be granted by the token. Empty means no scope check. |
+| `scopes_supported` | Published in the metadata. `None` publishes `required_scopes`. Lets a deployment advertise for example `offline_access` without a code change. |
+| `algorithms` | Accepted JWS algorithms, RSA family only (`RS256`, `RS384`, `RS512`, `PS256`, `PS384`, `PS512`). Default `["RS256"]`. |
+| `jwks_cache_seconds` | TTL of the cached key set. Default `3600`. |
+
+### Startup validation
+
+`setup_ai_feature` validates the bundle next to `validate_http_security()`, in
+every environment, and raises `RuntimeError` listing every problem:
+
+- `issuer` and `jwks_url` are absolute `https` URLs without a fragment.
+- `resource` is an absolute `https` URL with a path (the root path is rejected)
+  and without a query or fragment. `http` is accepted only for a loopback host
+  when `exec_env` is not production.
+- `issuer` differs from `config.auth.access_token_issuer`. The guard routes a
+  bearer token by its unverified `iss`, so the two issuers must not collide.
+- `allowed_subjects` is non-empty and every entry is a non-empty string without
+  surrounding whitespace.
+- `algorithms` is a non-empty subset of the RSA list above. `none` and HS* can
+  never be configured.
+- `required_scopes` and `scopes_supported` entries are non-empty strings without
+  whitespace, quotes or backslashes (they are written into `WWW-Authenticate`).
+- `jwks_cache_seconds` is a positive integer.
+
+### Protected resource metadata
+
+- Route: `/.well-known/oauth-protected-resource` followed by the path of
+  `resource` (RFC 9728 section 3.1). For `https://api.example.com/mcp` that is
+  `/.well-known/oauth-protected-resource/mcp`. The root path is not served.
+- Registered by `setup_ai_feature` only when `external_auth` is set (idempotent).
+  `GET`, unauthenticated, `200`, `application/json`,
+  `Cache-Control: public, max-age=300`, not part of the OpenAPI schema.
+- Body: `resource`, `authorization_servers` (`[issuer]`),
+  `bearer_methods_supported` (`["header"]`) and `scopes_supported` (omitted when
+  empty).
+- The metadata URL in a challenge is the origin of `resource` plus the route path.
+  A deployment whose reverse proxy rewrites paths must route that public URL to
+  this route. There is no override setting.
+
+### Guard behaviour and responses
+
+WebSocket and non-HTTP scopes are handled as before, and `config.auth.enable`
+false still returns `503` first. For an HTTP request the guard reads
+`Authorization: Bearer <token>` independently of `config.auth.enable_bearer`
+(that flag governs fast-domain tokens only). If `external_auth` is set and the
+unverified `iss` of the bearer token equals `external_auth.issuer` exactly, the
+external path decides and the token is never tried as a fast-domain token.
+Otherwise the existing path (`resolve_stream_auth_user(required_role="admin")`)
+runs unchanged. The unverified `iss` only selects the path; a bearer value that
+is not a parseable JWT goes to the existing path, which rejects it with `401`.
+
+Responses when `external_auth` is set:
+
+| Case | Status | `WWW-Authenticate` |
+| --- | --- | --- |
+| No credential, or the existing path answers 401 | 401 | `Bearer resource_metadata="<metadata url>"`, plus `scope="<required scopes>"` when `required_scopes` is non-empty |
+| External token invalid (malformed, alg, kid, signature, iss, aud, exp, nbf, missing sub) | 401 | `Bearer error="invalid_token", resource_metadata="<metadata url>"` |
+| External token valid, subject not in `allowed_subjects` | 403 | none |
+| External token valid and allowed, a required scope is missing | 403 | `Bearer error="insufficient_scope", scope="<required scopes>", resource_metadata="<metadata url>"` |
+| JWKS cannot be fetched or parsed | 503 | none |
+| Existing path answers 403 (fast-domain user without admin) | 403, unchanged | none |
+
+Bodies stay `{"detail": "..."}` with generic categories ("Invalid access token",
+"Subject is not allowed", "Insufficient scope", "Token verification is
+unavailable"). They never echo token content and never say which claim failed.
+
+### What is verified
+
+All of the following are required for an external token:
+
+- Header `alg` is in `algorithms` and `kid` is a non-empty string; otherwise the
+  token is rejected before any key lookup, so a disallowed algorithm (including
+  `none` and an HS256 token signed with the public key) never triggers a JWKS
+  fetch.
+- The key is looked up by `kid` in the key set from `jwks_url`. An unknown `kid`
+  after the permitted refresh is an invalid token.
+- Signature, `exp`, `iss` (exact), `aud` and `sub` are required; `leeway` is 60
+  seconds. `aud` may be a string or a list; only `resource` is accepted.
+- `sub` is in `allowed_subjects` (exact match). This is distinct from an invalid
+  token (`403`, not `401`).
+- Granted scopes are the union of the space-separated `scope` claim and the `scp`
+  claim (string or list of strings); every `required_scopes` entry must be
+  present.
+
+What is **not** verified or used: roles, permissions, email, `azp` and any other
+claim. The principal is not mapped to a fast-domain user, no `auth_users` row is
+read or written, and tools receive no caller information. External IdP tokens
+are accepted by the MCP guard only: a REST route such as `GET /auth/me` rejects
+them with `401`.
+
+The shared JWKS cache (`fast_domain/auth/jwks_cache.py`, also used by Google
+sign-in) fetches through the `auth` egress profile ([Egress Guide](../egress.md)),
+caches per URL with a TTL, and allows at most one forced refresh per 60 seconds
+per URL on an unknown `kid`. Only RSA keys with a `kid` are kept.
+
+Logging: one INFO line per accepted external request (`iss` and `sub`) and one
+per rejection (the reason category). Tokens and raw claim sets are never logged.
+
+### One-mount bundle rule
+
+Everything that authenticates one MCP mount is carried by one
+`McpExternalAuthConfig` instance. The guard, the verifier and the metadata
+endpoint receive it as an argument from `setup_ai_feature`; they never read
+`config.ai.external_auth` themselves. Today exactly one bundle is built from
+`config.ai`; per-tenant MCP mounts, each with its own bundle, are a planned
+follow-up.
+
+### Production opt-in
+
+`check_ai_mcp` fails in production whenever `config.ai.enable` is true. Serving
+ChatGPT needs the mount in production, so set `config.ai.allow_in_production =
+True` to opt in explicitly: the check then passes and its detail states the mount
+path and whether `external_auth` is configured. The flag changes the report
+only, not startup behaviour. See the [Security Check Guide](../security_check.md).
+
+### Testing external auth
+
+`fast_domain.testing.mock_external_idp(monkeypatch, *, issuer=..., jwks_url=...,
+audience=..., subject=...)` generates an RSA key pair, serves its JWKS to the
+shared JWKS cache without network access, resets that cache for the test, and
+returns a handle:
+
+```python
+from fast_domain.ai.config import McpExternalAuthConfig
+from fast_domain.testing import mock_external_idp
+
+def test_hook_wiring(monkeypatch):
+    idp = mock_external_idp(monkeypatch, audience="https://api.example.com/mcp")
+    config.ai.external_auth = McpExternalAuthConfig(
+        issuer=idp.issuer,
+        jwks_url=idp.jwks_url,
+        resource=idp.audience,
+        allowed_subjects=[idp.subject],
+    )
+    token = idp.mint(scope="mcp:read")
+```
+
+`idp.mint(**claims)` signs an RS256 token with default `iss`, `aud`, `sub`, `iat`
+and `exp`; keyword arguments override a claim (`None` removes it), `headers=`
+overrides the JWS header, `algorithm=` / `key=` change the signature.
+`idp.add_key()` adds a rotated key, `idp.fetched_urls` records JWKS fetches, and
+`idp.fetch_error` / `idp.jwks_payload` simulate an unavailable or malformed key
+set. It is the counterpart of `mock_google_token_endpoint` (see the
+[Auth Guide](../auth/README.md#google-authorization-code-sign-in)).
 
 ## Safe log investigation
 

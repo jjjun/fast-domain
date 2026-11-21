@@ -160,6 +160,11 @@ Helper functions:
 - `authenticated_request(...)`
 - `rsa_test_key_pair()` returns in-memory RS256 private/public PEM strings and
   a key id.
+- `mock_external_idp(monkeypatch)` mocks an external OAuth IdP for
+  `config.ai.external_auth` tests: it serves a generated JWKS to the shared
+  JWKS cache without network access and returns a handle with `issuer`,
+  `jwks_url` and `mint(...)`. See
+  [External IdP auth](../ai/README.md#testing-external-auth).
 - `iter_routes_with_dependencies(app)` yields each HTTP route, its methods, and
   dependency callables flattened through the route's FastAPI dependency tree.
 - `tenant_mount_for_path(path)` returns the resolved auth mount for a path, or

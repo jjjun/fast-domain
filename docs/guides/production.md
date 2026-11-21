@@ -243,7 +243,9 @@ See [Auth Guide](./auth/README.md) for the production auth baseline.
 Sensitive built-in HTTP features require working authentication in every
 environment, not only when `config.exec_env` is set to a production value:
 
-- AI MCP (`config.ai.enable`)
+- AI MCP (`config.ai.enable`; the production security check fails unless
+  `config.ai.allow_in_production=True` opts in, see the
+  [AI Guide](./ai/README.md#external-idp-auth))
 - task administration (`config.tasks.enable`)
 - error-log tools (`config.errorlog.enable`)
 - runtime information (`config.info.enable`)

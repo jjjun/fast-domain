@@ -16,6 +16,7 @@ Helper Functions:
     - get_auth_headers: Generate auth headers from token
     - create_test_user_with_role: Create user and get token
     - authenticated_request: Make authenticated HTTP request
+    - mock_external_idp: Mock an external OAuth IdP for MCP external auth tests
 
 Examples:
     Basic CRUD testing::
@@ -58,6 +59,7 @@ from .clients import (
     test_client_factory,
 )
 from .errorlog import synchronous_errorlog_capture
+from .idp import MockExternalIdp, mock_external_idp
 from .keys import rsa_test_key_pair
 from .requests import authenticated_request, get_auth_headers
 from .routes import iter_routes_with_dependencies, tenant_mount_for_path
@@ -68,6 +70,7 @@ from .users import (
 )
 
 __all__ = [
+    "MockExternalIdp",
     "_clear_auth_overrides",
     "_clear_dependency_overrides",
     "api_client",
@@ -82,6 +85,7 @@ __all__ = [
     "default_google_profile",
     "get_auth_headers",
     "iter_routes_with_dependencies",
+    "mock_external_idp",
     "mock_google_token_endpoint",
     "rsa_test_key_pair",
     "synchronous_errorlog_capture",
