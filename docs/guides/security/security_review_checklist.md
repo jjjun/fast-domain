@@ -292,7 +292,23 @@ route/task/model の inventory を作らないでください。
 - 性質: HTTP MCP mount は admin guard と startup auth validation を維持する。stdio はローカル OS trust boundary として扱い、configured tool packages と raw logs を untrusted data とする。
 - 対象面: ASGI mount、stdio server、custom tool packages、task/error log tools。
 - 根拠: `docs/guides/ai/README.md`、`src/fast_domain/ai/api/auth_guard.py`、`src/fast_domain/ai/api/external_auth.py`、`src/fast_domain/auth/jwks_cache.py`、`src/fast_domain/ai/stdio.py`、`src/fast_domain/ai/tools/`、`tests/integration_tests/ai/test_ai_mount.py`、`tests/integration_tests/ai/test_external_auth_mount.py`、`tests/integration_tests/ai/test_external_auth_logging.py`、`tests/unit_tests/ai/`。
-- 確認方法: auth disabled/missing key、anonymous/non-admin/admin HTTP request、tool package imports、stdio local launch、safe view/raw quarantine boundary を確認する。`config.ai.external_auth` 設定時は外部 token の経路も確認する: valid、expired、wrong audience、wrong issuer、algorithm confusion (`alg: none`、公開鍵を HMAC secret にした HS256)、subject allowlist、required scope、REST route が外部 token を拒否すること。reject 時の log (INFO) に token そのものも未検証 token の claim も含まれないこと (`aud` / `sub` は署名検証済みの token の値だけを `repr` + 200 文字切り詰めで出す)。
+- 確認方法: auth disabled/missing key、anonymous/non-admin/admin HTTP request、tool package imports、stdio local launch、safe view/raw quarantine boundary を確認する。`config.ai.external_auth` 設定時は外部 token の経路も確認する: valid、expired、wrong audience、wrong issuer、algorithm confusion (`alg: none`、公開鍵を HMAC secret にした HS256)、subject allowlist、required scope、REST route が外部 token を拒否すること。reject 時の log (INFO) に token そのものも未検証 token の claim も含まれないこと (`aud` / `sub` は署名検証済みの token の値だけを `repr` + 200 文字切り詰めで出す)。`config.ai.mounts` を設定する場合は、mount 間の分離と呼び出し元 identity を AI-02 で確認する。
+- 結果: `未確認` / 証拠: —
+
+### AI-02 — 複数 MCP mount の分離と呼び出し元 identity
+
+- 性質: `config.ai.mounts` の各 mount は自分の `external_auth` bundle、guard、server を持ち、mount 間の壁 (token の audience と subject の allowlist) が保たれる。誤った mount 設定は起動時に拒否される。guard は認証を通った要求にだけ、要求ごとに `McpPrincipal` を渡す。外部 principal のために `auth_users` は読み書きしない。server を組み立てる `app_factory` は下流のコードであり、path による他 mount への振り分けと transport security の設定は下流側で確認する。
+- 対象面: `config.ai.mounts` (`McpMount`) とその検証、mount ごとの guard と保護リソース metadata route、`app_factory` が返す ASGI app と lifespan、`scope["state"]["mcp_principal"]`、guard と transport の log。`config.ai.mounts` が空でも default mount が `McpPrincipal` を渡すので、確認方法の 5 は行う。
+- 根拠: `docs/guides/ai/README.md` の「Extra MCP mounts」節、`src/fast_domain/ai/api/mounts.py`、`src/fast_domain/ai/principal.py`、`src/fast_domain/ai/config.py` (`McpMount`)、`src/fast_domain/ai/api/__init__.py`、`src/fast_domain/ai/api/auth_guard.py`、`src/fast_domain/ai/api/protected_resource.py`、`tests/integration_tests/ai/test_extra_mounts.py`、`tests/unit_tests/ai/test_mounts.py`、`tests/fixtures/ai_mount_factories.py`。
+- 確認方法: mount を 2 つ以上 (A、B) 設定した app に実際の要求を送って確認する。外部 token の署名、algorithm、期限、scope は AI-01 と同じ経路なので、ここでは mount の境界だけを見る。
+  1. mount 間の壁: A の `resource` を audience とする外部 token は B で 401、B の `resource` を audience とし A の `allowed_subjects` にだけある subject の token は B で 403 になる。逆向きも試す。同じ IdP を使う mount は JWKS cache (URL 単位) を共有し、署名はどちらの mount でも通るので、壁になるのは audience と allowlist だけである。`aud` に両方の `resource` を入れた token は、両方の allowlist に subject があれば両方で受理されるため、IdP の発行設定も確認する。
+  2. `accept_admin_tokens=False`: admin の bearer token、admin の cookie、credential なしの要求が、401 `{"detail": "Authentication required"}` とその mount 自身の challenge で拒否され、fast-domain のユーザー解決 (`resolve_stream_auth_user`) に渡らないこと。自分の bundle 向けの外部 token は受理される。`external_auth` のない mount は admin token だけを受け付け、challenge も metadata route も持たない。
+  3. 起動時の検証: `setup_ai_feature` が全環境で、何も mount する前に `RuntimeError("Invalid config.ai.mounts: ...")` で起動を拒否する。実際の config で次を試す: 重複した name、予約 name `default`、path の一致、または一方が他方の path-segment prefix になる重なり (`config.ai.mount_path` の default mount を含む。両方向)、bundle のない `accept_admin_tokens=False`、path が mount の `path` と異なる `resource`、同じ `resource` を持つ 2 つの mount、同じ metadata route になる 2 つの mount (default mount の bundle を含む)。空の name、不正な path、`package.module:function` でない `app_factory` も拒否される。
+  4. metadata と challenge: 各 mount が自分の `resource` の path に基づく metadata route と、自分の metadata URL を指す `WWW-Authenticate` (credential なし、`invalid_token`、`insufficient_scope`) を返し、他の mount を指すものがないこと。
+  5. 呼び出し元 identity: `McpPrincipal` は guard を通った要求にだけ、`scope["state"]` を copy で置き換えて渡される。guard が拒否した要求は app に届かないため principal はなく、`get_mcp_principal` は `None` を返す。共有 state dict に書き込まれず、前の要求の principal が次の要求に残らないこと。外部 principal の `issuer` は mount の `external_auth.issuer`、`subject` は検証済みの `sub` で、`auth_users` の行は読み書きされない。admin principal の `subject` は user id。`mount` は `McpMount.name` で、default mount は `"default"`。下流の server が principal を使う場合は、`None` を許容していないかも見る。
+  6. factory (下流のコード): 返された ASGI app が path で他 mount の server に振り分けておらず、他 mount の guard を迂回する経路がないこと。transport security の設定も確認する。文書化した recipe は SDK の DNS rebinding 保護を `enable_dns_rebinding_protection=False` で切るため、この構成では Host ヘッダは信頼の根拠にならず、公開範囲を絞るのは前段の forwarder の規則である (`ai.doctor` の `public paths` と `exposure`)。SDK の既定のままでは loopback の Host しか通らず、公開ホスト名の要求は 421 になる。`allowed_hosts` を設定する factory なら、その値を確認する。
+  7. 503: 認証を通った要求が、mount の lifespan に入る前と出た後に 503 になること。factory の失敗は起動を `RuntimeError` で止める。停止後の 503 は、単体 test が `app` 未設定の状態だけを見ているため、lifespan を抜けた後の要求で確認する。
+  8. log: extra mount の guard と transport の log 行は末尾が ` mount=<name>` で、default mount の行は従来の文面のままである。token そのものも未検証 token の claim も出ない。`aud` と `sub` は署名検証済みの token の値だけを `repr` + 200 文字切り詰めで出す。transport の行は `mcp-session-id` の値、request の `params`、token、cookie を含まない。
 - 結果: `未確認` / 証拠: —
 
 ### ARQ-01 — worker registry と Redis job arguments
@@ -407,6 +423,7 @@ issuekit の本文と append は英語 ASCII のみを受け付けるため、�
 
 - authentication、tenant identity、role、session、CSRF
 - router、ASGI mount、公開 task/tool、public response contract
+- `config.ai.mounts`、`McpMount`、`McpPrincipal`、MCP の guard の変更 (AI-02 の再確認)
 - upload、media visibility、delete/purge、storage path
 - outbound HTTP、proxy/DNS、browser、subprocess、worker
 - error response、logs、diagnostic output
@@ -469,3 +486,8 @@ not state that those dependencies were security-audited.
 
 - plugin 起動条件、session hooks、scan 範囲、telemetry、Python prerequisite を明記しました。
 - enabled plugin の version 変更を再確認条件に加え、Hatch sdist に対する ignore guard の理由を記録しました。
+
+### 2026-11-22 — 複数 MCP mount (AI-02)
+
+- `fast-domain#595` で追加した extra MCP mount について、mount 間の壁、`accept_admin_tokens=False`、起動時の検証、呼び出し元 identity (`McpPrincipal`)、factory の確認項目を `AI-02` として追加しました。
+- `AI-01` から `AI-02` への参照と、再確認の trigger を追加しました。
