@@ -287,9 +287,14 @@ checks the setup, and the server log says why a token was rejected.
   started with one `POST` of the MCP path that the MCP transport answered with
   `400`, followed by `initialize` (`200`), `notifications/initialized` (`202`)
   and the actual request (`200`). The plugin and the tool run were not affected.
-  The body of the `400` is not logged. With the stateless transport it is either
-  an unsupported `MCP-Protocol-Version` header or a message that fails
-  validation.
+  The body of the `400` was not logged, so the cause is not known. With the
+  stateless transport it can be an unsupported `MCP-Protocol-Version` header, a
+  message that fails validation, a body that is not JSON, or a `Content-Type`
+  other than JSON (the SDK's transport security answers that one with a
+  plain-text `400`). From the next test on, the server log names the reason: look
+  for the `MCP transport answered 400 to ...` line (see
+  [Transport error log lines](README.md#transport-error-log-lines)) and record it
+  here.
 
 ## Not verified
 

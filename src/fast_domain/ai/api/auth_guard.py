@@ -49,6 +49,8 @@ class AuthGuardASGIApp:
         if scope["type"] != "http":
             return
 
+        # Imported lazily: transport_log reuses this module's logger and _loggable.
+        from fast_domain.ai.api.transport_log import call_with_transport_log
         from fast_domain.config import config
 
         if not config.auth.enable:
@@ -71,7 +73,7 @@ class AuthGuardASGIApp:
                 # token, so its result here is final.
                 if peek_issuer(token) == self.external_auth.issuer:
                     if await self._authorize_external(token, send):
-                        await self.app(scope, receive, send)
+                        await call_with_transport_log(self.app, scope, receive, send)
                     return
 
         from fastapi import HTTPException
@@ -91,7 +93,7 @@ class AuthGuardASGIApp:
             )
             return
 
-        await self.app(scope, receive, send)
+        await call_with_transport_log(self.app, scope, receive, send)
 
     async def _authorize_external(self, token: str, send) -> bool:
         """Verify an external token. Return False after sending the rejection."""

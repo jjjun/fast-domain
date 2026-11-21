@@ -600,6 +600,38 @@ Rules:
 - Never logged: the token, any claim of an unverified token (the unverified
   `iss` is not printed either), a raw claim set, and PyJWT exception text.
 
+### Transport error log lines
+
+The MCP transport (the `mcp` SDK) writes the reason of a `4xx` only into the
+response body, and the access log shows only the status. For every `4xx` that the
+transport sends to an authorized request (a fast-domain admin token or an
+external token), the server log has one INFO line from
+`fast_domain.ai.api.auth_guard`, written after the last body chunk:
+
+```text
+MCP transport answered <status> to <rpc>: <detail>; protocol_version=<v>, accept=<v>, content_type=<v>, session_id=<present|absent>
+```
+
+- `<rpc>` is the method name of the request body (`'tools/list'`), `'response'`
+  for a JSON-RPC response, `'batch of <n>'`, `'unknown message'`, or
+  `'unparsed body'` when the body is empty, is not JSON, or was never read (the
+  transport refuses `406` and the content type before it reads the body).
+  `'body over 65536 bytes'` means the transport read more than 65536 bytes; only
+  that many are copied for the label, the app still reads every byte.
+- `<detail>` is the `error.message` of the JSON-RPC error in the response, else
+  the `detail` of a JSON object, else the first 200 bytes of the body. A
+  validation error carries the values that failed; every `input_value=...` in it
+  is replaced with `input_value=<redacted>`, so the cause stays readable
+  (`input_type=str`) without the client's data.
+- `protocol_version`, `accept` and `content_type` are the request headers, or
+  `None` when absent.
+
+The responses never change, and nothing is logged for `2xx`, `3xx` or `5xx`, or
+for the guard's own `401` / `403` / `503` (those never reach the transport; see
+[Rejection log lines](#rejection-log-lines)). All values go through `repr` and are
+cut to 200 characters. Never logged: request `params`, ids, the value of
+`mcp-session-id` (only whether it was sent), tokens and cookies.
+
 ### One-mount bundle rule
 
 Everything that authenticates one MCP mount is carried by one
