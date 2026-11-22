@@ -292,7 +292,7 @@ route/task/model の inventory を作らないでください。
 - 性質: HTTP MCP mount は admin guard と startup auth validation を維持する。stdio はローカル OS trust boundary として扱い、configured tool packages と raw logs を untrusted data とする。
 - 対象面: ASGI mount、stdio server、custom tool packages、task/error log tools。
 - 根拠: `docs/guides/ai/README.md`、`src/fast_domain/ai/api/auth_guard.py`、`src/fast_domain/ai/api/external_auth.py`、`src/fast_domain/auth/jwks_cache.py`、`src/fast_domain/ai/stdio.py`、`src/fast_domain/ai/tools/`、`tests/integration_tests/ai/test_ai_mount.py`、`tests/integration_tests/ai/test_external_auth_mount.py`、`tests/integration_tests/ai/test_external_auth_logging.py`、`tests/unit_tests/ai/`。
-- 確認方法: auth disabled/missing key、anonymous/non-admin/admin HTTP request、tool package imports、stdio local launch、safe view/raw quarantine boundary を確認する。`config.ai.external_auth` 設定時は外部 token の経路も確認する: valid、expired、wrong audience、wrong issuer、algorithm confusion (`alg: none`、公開鍵を HMAC secret にした HS256)、subject allowlist、required scope、REST route が外部 token を拒否すること。reject 時の log (INFO) に token そのものも未検証 token の claim も含まれないこと (`aud` / `sub` は署名検証済みの token の値だけを `repr` + 200 文字切り詰めで出す)。`config.ai.mounts` を設定する場合は、mount 間の分離と呼び出し元 identity を AI-02 で確認する。
+- 確認方法: auth disabled/missing key、anonymous/non-admin/admin HTTP request、tool package imports、stdio local launch、safe view/raw quarantine boundary を確認する。`config.ai.external_auth` 設定時は外部 token の経路も確認する: valid、expired、wrong audience、wrong issuer、algorithm confusion (`alg: none`、公開鍵を HMAC secret にした HS256)、subject allowlist、required scope、REST route が外部 token を拒否すること。reject 時の log (INFO) に token そのものも未検証 token の claim も含まれないこと (`aud` / `sub` は署名検証済みの token の値だけを `repr` + 200 文字切り詰めで出す)。`config.ai.mounts` を設定する場合は、mount 間の分離と呼び出し元 identity を AI-02 で確認する。外部の MCP client (ChatGPT web など) に公開する場合は、tool の一覧と結果が deployment の外に出る前提で、各 tool が返す data を確認する。default mount の transport は Host / Origin を検証しないため、公開される host と path は前段の proxy / forwarder の規則で確認する (`ai.doctor` の `public paths` と `exposure`。`exposure` が確かめるのは試した path だけ)。外部 token は IdP に問い合わせずに検証するので、IdP 側でユーザを止めても `exp` までは受理される。人を外す手段が `allowed_subjects` であることと、その一覧が誰を含むかを確認する。
 - 結果: `未確認` / 証拠: —
 
 ### AI-02 — 複数 MCP mount の分離と呼び出し元 identity
@@ -491,3 +491,8 @@ not state that those dependencies were security-audited.
 
 - `fast-domain#595` で追加した extra MCP mount について、mount 間の壁、`accept_admin_tokens=False`、起動時の検証、呼び出し元 identity (`McpPrincipal`)、factory の確認項目を `AI-02` として追加しました。
 - `AI-01` から `AI-02` への参照と、再確認の trigger を追加しました。
+
+### 2026-11-22 — SECURITY.md の MCP 関連の追記
+
+- SECURITY.md の対象範囲、脅威モデル、invariant、既知の制限に、外部 IdP の token、認証なしの保護リソース metadata route、extra MCP mount を追記しました (2026-10-07 の snapshot と baseline は取り直していません)。
+- それに合わせて `AI-01` の確認方法に、外部の MCP client へ出る tool data、Host / Origin を検証しない transport と前段の規則、IdP に問い合わせない token 検証の 3 点を追加しました。
