@@ -146,6 +146,12 @@ def hook_config(config):
   the path of `resource`). If a reverse proxy rewrites paths, route the public
   URL `https://api.example.com/.well-known/oauth-protected-resource/mcp` to that
   route.
+- The path of `resource` normally equals `config.ai.mount_path` (`/mcp` by
+  default). Startup does not compare the two for the default mount, because a
+  reverse proxy may publish the mount under another path (see
+  [Startup validation](./README.md#startup-validation)). A wrong path in
+  `resource` is therefore not refused at startup: the public MCP URL answers
+  `404`, and `ai.doctor --base-url` reports a failed `challenge` check.
 - The Auth0 JWKS fetch is a new outbound HTTP destination. It goes through the
   `auth` egress profile ([Egress Guide](../egress.md)).
 

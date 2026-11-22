@@ -547,6 +547,23 @@ every environment, and raises `RuntimeError` listing every problem:
   whitespace, quotes or backslashes (they are written into `WWW-Authenticate`).
 - `jwks_cache_seconds` is a positive integer.
 
+The path of `resource` is **not** compared with `config.ai.mount_path`. The
+default mount may be published under another path than it is served at, when a
+reverse proxy rewrites the path:
+
+| | Public URL (what the client and the IdP see) | Path in the app |
+| --- | --- | --- |
+| MCP endpoint | `resource`, for example `https://api.example.com/public/mcp` | `config.ai.mount_path` (`/mcp`); the proxy rewrites `/public/mcp` to it |
+| Metadata | `https://api.example.com/.well-known/oauth-protected-resource/public/mcp` | the same path; the proxy passes it unchanged |
+
+The guard still accepts only tokens whose `aud` is `resource`, and its challenge
+points at the public metadata URL. Without such a proxy the two paths must be
+equal, and startup does not catch a mismatch (for example a typo in `resource`):
+the app answers `404` at the public path, and `ai.doctor --base-url` reports a
+failed `challenge` check. An extra mount is stricter: the path of its `resource`
+must equal its `path`, see [Startup validation](#startup-validation-1) of the
+extra mounts.
+
 ### Protected resource metadata
 
 - Route: `/.well-known/oauth-protected-resource` followed by the path of
@@ -909,7 +926,9 @@ index in the list):
   `accept_admin_tokens=False` has an `external_auth`.
 - Every bundle passes `McpExternalAuthConfig.validate()` (problems are listed
   under the mount's name), and the path of its `resource` equals the mount `path`
-  (a trailing slash does not matter).
+  (a trailing slash does not matter). The default mount has no such check: it may
+  be published under another path than `config.ai.mount_path`, see
+  [Startup validation](#startup-validation) of the bundle.
 - Across all bundles, including `config.ai.external_auth`, the `resource` values
   are pairwise different and so are the metadata route paths. Two resources on
   different hosts with the same path would otherwise register the same route.
@@ -1148,6 +1167,14 @@ existed), the check follows exactly that one hop, against the probed origin, and
 reports `[warn]` instead of `[ok]`: a client that does not follow redirects would
 fail. Any other redirect is a failure. A forwarder in front of the server must
 pass the MCP path and the metadata path of each mount it serves.
+
+For the default mount, the `challenge` probe and the `public paths` line use the
+path of `resource`, not `config.ai.mount_path`: they describe the public side.
+When the two paths differ, the probe gets its `401` only through a proxy that
+rewrites the public path to `config.ai.mount_path`; asked directly, the app
+answers `404` there and the check fails. That failure is how a wrong path in
+`resource` shows up, because startup does not compare the two (see
+[Startup validation](#startup-validation)).
 
 The `exposure` check compares, for paths that are not public, what the base URL
 answers with what the server itself answers. A probe counts as forwarded when
