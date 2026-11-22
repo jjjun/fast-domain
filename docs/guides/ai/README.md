@@ -503,6 +503,9 @@ reuse the same parser and variable names instead of parsing its own.
   the hook.
 - `config.ai.allow_in_production` has no variable on purpose: exposing the mount
   in production stays a decision written in the downstream hook.
+- The variables above are for the default mount only. The extra mounts of
+  `config.ai.mounts` have their own variables, see
+  [Environment variables for mounts](#environment-variables-for-mounts).
 
 ### Startup validation
 
@@ -913,8 +916,81 @@ mount and every extra mount, and lists each mount (name, path, whether
 `uv run invoke ai.doctor --mount <name>` runs the read-only diagnostics against one
 extra mount (see [Diagnosing the setup: `ai.doctor`](#diagnosing-the-setup-aidoctor)).
 
-Not covered yet: environment variables for mounts (`config_hooks/ai.py` stays for
-the default mount).
+#### Environment variables for mounts
+
+A downstream hook declares the mounts in code and the deployment supplies the
+per-mount values (issuer, JWKS URL, resource, allowed subjects). Call
+`fast_domain.config_hooks.ai.apply_ai_mount_env_overrides(config)` after the hook
+has set `config.ai.mounts`:
+
+```python
+from fast_domain.ai.config import McpMount
+from fast_domain.config_hooks.ai import (
+    apply_ai_external_auth_env_overrides,
+    apply_ai_mount_env_overrides,
+)
+
+def hook_config(config):
+    config.ai.enable = True
+    config.ai.mounts = [
+        McpMount(
+            name="shop-a",
+            path="/stores/shop-a/mcp",
+            app_factory="domains.rakuten.mcp.server:create_mount",
+            accept_admin_tokens=False,
+            params={"store": "shop-a"},
+        ),
+    ]
+    apply_ai_external_auth_env_overrides(config)  # the default mount
+    apply_ai_mount_env_overrides(config)  # every mount of config.ai.mounts
+    return config
+```
+
+With the deployment supplying:
+
+```env
+FAST_DOMAIN_AI_MOUNT_SHOP_A_EXTERNAL_AUTH_ISSUER=https://tenant.example.auth0.com/
+FAST_DOMAIN_AI_MOUNT_SHOP_A_EXTERNAL_AUTH_JWKS_URL=https://tenant.example.auth0.com/.well-known/jwks.json
+FAST_DOMAIN_AI_MOUNT_SHOP_A_EXTERNAL_AUTH_RESOURCE=https://api.example.com/stores/shop-a/mcp
+FAST_DOMAIN_AI_MOUNT_SHOP_A_EXTERNAL_AUTH_ALLOWED_SUBJECTS=auth0|0123456789abcdef
+```
+
+- **Who calls it.** Only a hook that declares `config.ai.mounts` calls the helper.
+  `apply_ai_env_overrides` and the fast-domain dev hook
+  (`fast_domain.config_hook:hook_config`) never read `FAST_DOMAIN_AI_MOUNT_*`: the
+  dev hook runs in the fast-domain checkout, where no mount is declared, and a
+  variable that another project exported must not fail `import fast_domain.config`.
+  A deployment whose hook does not call the helper ignores these variables
+  silently, as it does the default-mount variables today.
+- **Names.** `FAST_DOMAIN_AI_MOUNT_<TOKEN>_EXTERNAL_AUTH_<FIELD>`. `<FIELD>` is one
+  of the eight suffixes of the [default-mount table](#environment-variables)
+  (`ISSUER`, `JWKS_URL`, `RESOURCE`, `ALLOWED_SUBJECTS`, `REQUIRED_SCOPES`,
+  `SCOPES_SUPPORTED`, `ALGORITHMS`, `JWKS_CACHE_SECONDS`) with the same formats and
+  parsers. An invalid integer raises `ValueError` naming the full variable.
+- **Token.** The mount name in upper case with every character outside `A-Z` and
+  `0-9` replaced by `_`: `shop-a` is `SHOP_A`, `Shop.B` is `SHOP_B`.
+- **The environment never creates a mount.** A variable with the prefix
+  `FAST_DOMAIN_AI_MOUNT_` that does not match a declared mount and one of the
+  eight fields (a typo, a token of a mount that is not declared, a variable for
+  `allow_in_production` or `accept_admin_tokens`) raises `ValueError` naming the
+  variable and listing the known tokens. A silent no-op would hide the typo and
+  leave the mount with the values from code.
+- **Names that cannot be told apart.** Two mounts that map to the same token, or a
+  name that maps to an empty token, raise `ValueError` naming the mounts. This is
+  checked only when at least one non-blank `FAST_DOMAIN_AI_MOUNT_` variable is set,
+  so a configuration that does not use the variables is never rejected for its
+  names.
+- **Bundle rule.** As for the default mount: a mount with `external_auth=None`
+  gets a bundle only when at least one of `ISSUER`, `JWKS_URL`, `RESOURCE` or
+  `ALLOWED_SUBJECTS` is set; the optional variables alone never create one. Each
+  variable replaces one field. The mount and the bundle the hook set are replaced
+  by modified copies (and `config.ai.mounts` by a new list), never mutated.
+- **What stays in code.** `allow_in_production`, `accept_admin_tokens`, `path`,
+  `app_factory` and `params` have no variable.
+- **Validation.** The helper validates nothing. `setup_ai_feature` reports an
+  incomplete bundle at startup (see [Startup validation](#startup-validation-1)),
+  so a partial set of variables fails startup. Unset, empty and blank values mean
+  "not set".
 
 ### Production opt-in
 

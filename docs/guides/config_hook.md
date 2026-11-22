@@ -333,8 +333,11 @@ fast-domain runtime env overrides:
 | `FAST_DOMAIN_AI_EXTERNAL_AUTH_SCOPES_SUPPORTED` | `config.ai.external_auth.scopes_supported` | Whitespace-separated |
 | `FAST_DOMAIN_AI_EXTERNAL_AUTH_ALGORITHMS` | `config.ai.external_auth.algorithms` | Comma-separated; entries are stripped and empty entries dropped |
 | `FAST_DOMAIN_AI_EXTERNAL_AUTH_JWKS_CACHE_SECONDS` | `config.ai.external_auth.jwks_cache_seconds` | Integer; an invalid value raises `ValueError` naming the variable |
+| `FAST_DOMAIN_AI_MOUNT_<TOKEN>_EXTERNAL_AUTH_<FIELD>` | `config.ai.mounts[...].external_auth.<field>` | Per-mount copy of the eight `FAST_DOMAIN_AI_EXTERNAL_AUTH_*` variables above, same formats. `<TOKEN>` is the mount name in upper case with every character outside `A-Z`, `0-9` replaced by `_`. Read only by `apply_ai_mount_env_overrides()`, which a hook that declares `config.ai.mounts` calls itself; `hook_config` never reads them |
 
 The `FAST_DOMAIN_AI_*` variables are applied by `apply_ai_env_overrides()` only when `config.package_name == "fast_domain"`, and `hook_config_runtime_check` inherits them. Unset and empty values mean "not set", so with none of them set the dev hook leaves `config.ai.enable` `False` and `external_auth` `None`. Each variable replaces one field of a new bundle copy; the hook's own object is never mutated. Nothing is validated in the helper: a partial set fails startup through `validate_external_auth`, listing every problem. `config.ai.allow_in_production` has no variable on purpose. See [AI (MCP) Guide](./ai/README.md#environment-variables).
+
+The `FAST_DOMAIN_AI_MOUNT_*` variables are different: neither `apply_ai_env_overrides()` nor `hook_config` reads them. A downstream hook that declares `config.ai.mounts` calls `apply_ai_mount_env_overrides(config)` itself, after it has set the list (the same hook calls `apply_ai_external_auth_env_overrides(config)` for the default mount). A deployment whose hook does not call it ignores the variables silently. The helper raises `ValueError` when two mounts map to the same token, when a name maps to an empty token, or when a variable matches no declared mount and field; it checks this only when at least one non-blank `FAST_DOMAIN_AI_MOUNT_` variable is set. The environment never declares a mount. See [Environment variables for mounts](./ai/README.md#environment-variables-for-mounts).
 
 ### Auth rate limits
 
@@ -581,7 +584,7 @@ src/fast_domain/
 ├── config_hook.py          # hook_config() の入口。CONFIG_HOOK の指定先
 └── config_hooks/
     ├── __init__.py         # 空。再エクスポートは置かない
-    ├── ai.py               # apply_ai_env_overrides / apply_ai_external_auth_env_overrides
+    ├── ai.py               # apply_ai_env_overrides / apply_ai_external_auth_env_overrides / apply_ai_mount_env_overrides
     ├── auth.py             # apply_auth_rs256_config / apply_auth_env_overrides
     ├── assets.py           # apply_asset_env_overrides
     ├── docker_autostart.py # apply_docker_autostart_env_overrides
@@ -596,6 +599,7 @@ src/fast_domain/
 |---|---|---|
 | `config_hooks/ai.py` | `apply_ai_env_overrides(config)` | `FAST_DOMAIN_AI_ENABLED` を `config.ai.enable` に反映し、続けて `apply_ai_external_auth_env_overrides` を呼ぶ。`config.package_name == "fast_domain"` のときだけ呼ばれる |
 | `config_hooks/ai.py` | `apply_ai_external_auth_env_overrides(config)` | `FAST_DOMAIN_AI_EXTERNAL_AUTH_*` を `config.ai.external_auth` に反映する共有 helper。下流 hook も呼び出せるので、parser と変数名は 1 組だけになる。検証はせず、`config.ai` を持たない config では何もしない。`fast_domain.config_hook` から import されるため、module 先頭で `fast_domain.config` / PyJWT / `mcp` を import しない |
+| `config_hooks/ai.py` | `apply_ai_mount_env_overrides(config)` | `FAST_DOMAIN_AI_MOUNT_<TOKEN>_EXTERNAL_AUTH_<FIELD>` を `config.ai.mounts` の各 mount の `external_auth` に反映する共有 helper。`config.ai.mounts` を宣言する下流 hook が、リストを設定した後に自分で呼ぶ。`apply_ai_env_overrides` と `fast_domain.config_hook` は呼ばず、これらの変数も読まない（fast-domain の checkout には mount がなく、他 project の変数で `import fast_domain.config` を失敗させないため）。変数名は 1 組、parser は default mount と共有。token が衝突する mount、空の token、宣言済みの mount と field に合わない変数は `ValueError`（`FAST_DOMAIN_AI_MOUNT_` の変数が 1 つも設定されていなければ何も検査しない）。環境変数は mount を作らない。検証はせず、`config.ai` を持たない config では何もしない。module 先頭で `fast_domain.config` / PyJWT / `mcp` を import しない |
 | `config_hooks/auth.py` | `apply_auth_rs256_config(config)` | `fast_domain.auth.ops.apply_rs256_key_files()` で RS256 鍵ファイルを読み込み、存在すれば auth 設定を適用する |
 | `config_hooks/auth.py` | `apply_auth_env_overrides(config)` | `FAST_DOMAIN_AUTH_SECRET_KEY` / `FAST_DOMAIN_INITIAL_ADMIN_PASSWORD` を環境変数から `config.auth.secret_key` / `config.auth.default_admin_password` に反映する。`config.package_name == "fast_domain"` のときだけ呼ばれる |
 | `config_hooks/assets.py` | `apply_asset_env_overrides(config)` | `FAST_DOMAIN_YOUTUBE_API_KEY` / `FAST_DOMAIN_YOUTUBE_PO_TOKEN_PROVIDER_ENABLED` / `FAST_DOMAIN_YOUTUBE_PO_TOKEN_PROVIDER_BASE_URL` / `FAST_DOMAIN_EXTERNAL_FETCH_PROXY_REQUIRED` / `FAST_DOMAIN_ASSET_PURGE_RETENTION_DAYS` の 5 つを環境変数から上書きする |
@@ -629,4 +633,4 @@ src/<project>/
 - `__init__.py` は空のままにする（再エクスポートを置かない）
 - router path / task package / model location など一覧性が重要な設定は無理に切り出さなくてよい
 
-Last updated: 2026-11-21
+Last updated: 2026-11-22
