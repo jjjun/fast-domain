@@ -1,9 +1,9 @@
 """MCP server construction and streamable HTTP ASGI app for the ai feature.
 
-This is the only module that depends on the ``mcp`` library. It bridges the
-library-agnostic tool registry (``registry.py``) to a low-level MCP ``Server``
-and exposes it as an in-process streamable HTTP ASGI app that can be mounted on
-the FastAPI application.
+Only this module and ``stdio.py`` (the SDK's stdio transport) depend on the
+``mcp`` library. It bridges the library-agnostic tool registry (``registry.py``)
+to a low-level MCP ``Server`` and exposes it as an in-process streamable HTTP
+ASGI app that can be mounted on the FastAPI application.
 """
 
 from __future__ import annotations
@@ -173,9 +173,10 @@ async def _send_unavailable(send) -> None:
 async def mcp_session_lifespan(app: Any = None) -> AsyncIterator[None]:
     """Lifespan that owns the MCP session manager task group.
 
-    Registered into the app lifecycle by ``load_lifecycle_hooks`` when
-    ``config.ai.enable`` is true. Creates a fresh session manager, runs its task
-    group for the app's lifetime, and tears it down on shutdown.
+    Entered by ``ai_lifespan`` (``fast_domain.ai.api``), which
+    ``load_lifecycle_hooks`` registers when ``config.ai.enable`` is true. Creates
+    a fresh session manager, runs its task group for the app's lifetime, and
+    tears it down on shutdown.
     """
     global _active_manager
     manager = _create_session_manager()

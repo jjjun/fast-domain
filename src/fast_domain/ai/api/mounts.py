@@ -33,10 +33,11 @@ DEFAULT_MOUNT_LABEL = "the default mount (config.ai.mount_path)"
 class ExtraMountApp:
     """The ASGI app behind the guard of one extra mount.
 
-    The guard is registered when the application is set up, but the factory runs
-    at startup. ``app`` is set while the mount's lifespan runs; before and after
-    that the mount answers ``503``, like the default mount without a session
-    manager.
+    ``setup_ai_feature`` registers the guard and ``ai_lifespan`` runs the factory
+    after it. ``app`` is set while the mount's lifespan runs. A registered mount
+    whose lifespan is not running (after shutdown, or before a second start)
+    answers ``503``, like the default mount without a session manager. Before
+    ``setup_ai_feature`` has run the mount has no route at all.
     """
 
     def __init__(self) -> None:
@@ -380,8 +381,9 @@ async def start_extra_mounts(
 ) -> None:
     """Enter the lifespan of each built mount on ``stack`` and start serving.
 
-    The lifespans are left in reverse order when ``stack`` closes. A mount
-    answers ``503`` until its lifespan has started and again once it is left.
+    The lifespans are left in reverse order when ``stack`` closes. The mounts
+    are registered by now (``setup_ai_feature``): each answers ``503`` until its
+    lifespan has started here and again once it is left.
     """
     entries = _mount_entries(app)
     for mount, asgi_app, lifespan in built:

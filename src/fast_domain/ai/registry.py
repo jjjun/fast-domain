@@ -3,8 +3,9 @@
 Tool definitions register themselves into a module-level registry as an import
 side effect. The ai feature imports the built-in tool package and every package
 listed in ``config.ai.tool_packages`` at setup time, which triggers
-registration. The registry is independent of the underlying MCP library so the
-server bridge (``server.py``) is the only place that depends on ``mcp``.
+registration. The registry is independent of the underlying MCP library: only
+the server bridge (``server.py``) and the stdio transport (``stdio.py``) depend
+on ``mcp``.
 """
 
 from __future__ import annotations

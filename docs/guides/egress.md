@@ -38,7 +38,7 @@ egress profile at initialization.
 | `yt-dlp` media downloads | `assets` | N/A | Yes; credentialed proxy limitations apply to ffmpeg HTTPS media |
 | Stored-media `ffprobe` verification | None | N/A | No; input protocol is limited to local files |
 | Google OAuth token exchange and JWKS | `auth` | Route-only | Yes, explicitly configured |
-| MCP external IdP JWKS (`config.ai.external_auth.jwks_url`) | `auth` | Route-only | Yes, explicitly configured |
+| MCP external IdP JWKS (`config.ai.external_auth.jwks_url`, and the `external_auth.jwks_url` of each mount in `config.ai.mounts`) | `auth` | Route-only | Yes, explicitly configured |
 | Auth doctor JWKS probe | None | No | Not profile-routed; follows ambient proxy env |
 | `ai.doctor` IdP requests (discovery document and `config.ai.external_auth.jwks_url`, or the `external_auth` of the mount chosen with `--mount`) | `auth` | Route-only | Yes, explicitly configured |
 | `ai.doctor --base-url` probes (metadata `GET`, anonymous `POST` of the MCP path, anonymous exposure probe `GET`s of paths that are not public) | None | No | Not profile-routed; follows ambient proxy env |

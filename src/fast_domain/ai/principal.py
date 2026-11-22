@@ -2,8 +2,9 @@
 
 After the guard has authenticated a request it writes an ``McpPrincipal`` into
 ``scope["state"]["mcp_principal"]`` before it calls the mounted app. The MCP SDK
-passes the HTTP request to a handler as ``ctx.request``, so a tool or a server
-reads it with ``get_mcp_principal(ctx.request.scope)``.
+passes the HTTP request to a handler (``ServerRequestContext.request`` in a
+low-level server, ``ctx.request_context.request`` in an ``MCPServer`` tool), so a
+tool or a server reads it with ``get_mcp_principal(request.scope)``.
 
 This module has no dependency on the ``mcp`` library or on the HTTP stack, so it
 is safe to import from ``fast_domain.ai`` and from downstream tool code.

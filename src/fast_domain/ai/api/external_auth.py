@@ -1,9 +1,11 @@
 """Verification of access tokens issued by an external IdP for the MCP mount.
 
 The verified principal is not mapped to a fast-domain user: no ``auth_users``
-row is read or written, and tools receive no caller information. Only the
-subject allowlist and the required scopes decide. The signing key comes from
-the shared JWKS cache (``fast_domain.auth.jwks_cache``).
+row is read or written. Only the subject allowlist and the required scopes
+decide. The guard hands the verified issuer and subject to the mounted app as an
+``McpPrincipal`` (``fast_domain.ai.principal``); registry tool handlers receive
+no caller information. The signing key comes from the shared JWKS cache
+(``fast_domain.auth.jwks_cache``).
 
 PyJWT is imported here, so ``fast_domain.ai.api.auth_guard`` imports this module
 lazily on the HTTP path only.

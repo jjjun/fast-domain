@@ -46,15 +46,16 @@ class AiConfig:
 （`ai_lifespan`）が次を行います。
 
 1. `config.validate_http_security()` を呼び、auth が使えない構成なら起動を失敗させる。
-   `config.ai.external_auth` が設定されていれば、その設定も検証して不正なら起動を失敗させる
+   続けて `config.ai.external_auth`（設定されていれば）と `config.ai.mounts`（空でなければ
+   全 mount をまとめて）を検証し、不正なら起動を失敗させる。ここまでは何も登録しない
 2. `expose_builtin_task_log_tools` が真なら組み込みのタスクログツールを登録。
    `expose_builtin_error_log_tools` と `config.errorlog.enable` がどちらも真なら
    組み込みのエラーログツールも登録
 3. `tool_packages` の各パッケージを import して下流ツールを登録
 4. auth でガードした MCP ASGI アプリを `mount_path` に mount。`external_auth` が
    設定されていれば、protected resource metadata の route も登録する
-5. `mounts` が空でなければ、全 mount をまとめて検証し（不正なら起動を失敗させる）、各 mount を
-   自分のガードで mount する
+5. `mounts` の各 mount を自分のガードで mount する。その mount に `external_auth` が
+   あれば、protected resource metadata の route も登録する
 6. 各 mount の `app_factory` を全て呼ぶ（失敗した時点で起動を失敗させる。まだ何も起動していない）
 7. MCP セッションマネージャ（streamable HTTP のタスクグループ）を起動し、続けて各 mount の
    lifespan に入る（終了時は逆順に抜ける）
@@ -73,7 +74,12 @@ fast_domain/ai/
 │   ├── auth_guard.py    # mount に REST 同等の auth を適用する ASGI ガード（HTTP mount 専用）
 │   ├── external_auth.py # 外部 IdP の JWT access token 検証（PyJWT、HTTP 経路から遅延 import）
 │   ├── mounts.py        # 追加 mount の検証・factory の呼び出し・登録（`config.ai.mounts`）
-│   └── protected_resource.py # RFC 9728 metadata route と WWW-Authenticate の組み立て
+│   ├── protected_resource.py # RFC 9728 metadata route と WWW-Authenticate の組み立て
+│   └── transport_log.py # MCP transport が返した 4xx の理由をログに 1 行出す
+├── ops/
+│   └── doctor.py        # `ai.doctor` の診断（読み取り専用）
+├── tasks/
+│   └── ai.py            # invoke タスク `ai.doctor`
 └── tools/
     ├── task_logs.py     # 組み込みの読み取り専用タスクログツール
     └── error_logs.py    # 組み込みの読み取り専用エラーログツール
@@ -303,7 +309,8 @@ HTTP mount でも `fast-domain-mcp` でも、この extra のインストール�
 pip install fast-domain[ai]
 ```
 
-下流リポジトリは、fast-domain の pin をこの変更より後ろへ進めるとき、`mcp` 2.x
+下流リポジトリは、fast-domain の pin を `50c1c2ff`（fast-domain#594、`mcp` 2.x への
+移行）以降へ進めるとき、`mcp` 2.x
 （と `jsonschema`）も解決できる必要があります。`mcp` 1.x のままの環境では
 `fast_domain.ai.server` を import できません。
 
@@ -361,6 +368,19 @@ fast-domain の checkout で開発・テストする場合は、素の `uv sync`
   `tests/integration_tests/ai/`
 - Unit: `tools/call` の各規則（未登録・省略 `arguments`・検証 error・ハンドラ例外・
   dict でない結果・sync ハンドラのワーカースレッド実行）は `test_server_tools.py`。
+- 外部 token の検証: 設定の検証と token の検証は `tests/unit_tests/ai/test_external_auth.py`、
+  拒否理由の分類（ログ専用）は `test_external_auth_details.py`。拒否ログの行は
+  `tests/integration_tests/ai/test_external_auth_logging.py`。
+- 追加 mount（`config.ai.mounts`）: 検証・factory の読み込み・principal は
+  `tests/unit_tests/ai/test_mounts.py`。mount 間の壁、`accept_admin_tokens`、起動と停止（503）は
+  `tests/integration_tests/ai/test_extra_mounts.py`（factory は
+  `tests/fixtures/ai_mount_factories.py`）。
+- transport の 4xx ログ: helper 単体は `tests/unit_tests/ai/test_transport_log.py`、mount 経由は
+  `tests/integration_tests/ai/test_transport_error_logging.py`。
+- `ai.doctor`: 設定・IdP metadata・route の検査（HTTP は mock）は
+  `tests/unit_tests/ai/test_doctor.py`、公開範囲の検査を実 app に当てるのは
+  `tests/integration_tests/ai/test_doctor_exposure.py`。
+- 環境変数（`FAST_DOMAIN_AI_*`）: `tests/unit_tests/test_config_hook_ai_env.py`。
 - 下流の config hook の配線テストには `fast_domain.testing.mock_external_idp`
   を使う（[External IdP auth](#testing-external-auth) 参照）。
 
@@ -776,9 +796,12 @@ def create_mount(mount: McpMount) -> tuple[ASGIApp, AsyncContextManager[Any]]: .
   `RuntimeError` that names the mount and leaves nothing running. It then starts
   the default session manager, enters the context managers in the order of
   `config.ai.mounts` and leaves them in reverse order on shutdown
-  (`contextlib.AsyncExitStack`). A mount answers `503` until its context manager
-  has been entered and again after it is left. If the application starts a second
-  time, the factories run again (a session manager can be `run()` only once).
+  (`contextlib.AsyncExitStack`). A registered mount answers `503` while its
+  context manager is not running: after it is left, and until it is entered again
+  when the application starts a second time. Before the first startup the mount
+  has no route at all (`404`), because `ai_lifespan` is what calls
+  `setup_ai_feature`. If the application starts a second time, the factories run
+  again (a session manager can be `run()` only once).
 - The factory is a plain function, not a coroutine function. It runs at startup
   only; the setup of the application (`setup_ai_feature`) registers the guard
   without calling it.
@@ -842,11 +865,19 @@ def create_mount(mount: McpMount):
 
 #### Guard
 
-Each mount uses `AuthGuardASGIApp` with that mount's bundle; the audience check
-is the wall between mounts. With two mounts, a token whose `aud` is mount A's
-resource gets `401` at mount B, and a token for mount B whose subject is listed
-only for A gets `403` at B. The JWKS cache is keyed by URL, so mounts that use
-the same IdP share one key set.
+Each mount uses `AuthGuardASGIApp` with that mount's bundle. Two checks are the
+wall between mounts: the token audience (`resource`) and the mount's own
+`allowed_subjects`. With two mounts, a token whose `aud` is mount A's resource
+gets `401` at mount B, and a token for mount B whose subject is listed only for A
+gets `403` at B. The JWKS cache is keyed by URL, so mounts that use the same IdP
+share one key set and the signature verifies at each of them.
+
+The audience check stops a token from being replayed at another mount; it does
+not decide who may enter. Whether the IdP issues a token for mount B to a person
+who should use only mount A is IdP configuration, so do not rely on it: the list
+of allowed subjects is what keeps a person out of a mount. A token whose `aud`
+lists both resources is accepted at both mounts when its subject is in both
+lists.
 
 With `accept_admin_tokens=False` a request is authorized only by an external
 token for this mount's bundle. Anything else (no credential, a fast-domain admin

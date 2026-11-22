@@ -201,11 +201,13 @@ FeatureDeclaration(
     name="ai",
     enabled_attr="ai.enable",
     router_path_attr="ai.router_path",
+    task_packages=("fast_domain.ai.tasks",),
 )
 ```
 
 **説明:**
 - ルーター: 動的に `config.ai.router_path` から取得（既定 `fast_domain.ai.api`）
+- タスクパッケージ: `fast_domain.ai.tasks` （固定。invoke タスク `ai.doctor`）
 - 有効化: `config.ai.enable == True`（既定は無効）
 - MCP ツールパッケージの探索は `FeatureDeclaration` ではなく `ai` feature 自身が
   `config.ai.tool_packages` を読んで行う（共有 dataclass にツール用フィールドは追加しない）

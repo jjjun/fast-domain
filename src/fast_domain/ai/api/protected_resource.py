@@ -1,7 +1,9 @@
-"""OAuth protected resource metadata (RFC 9728) for the MCP mount.
+"""OAuth protected resource metadata (RFC 9728) for an MCP mount.
 
-Used only when ``config.ai.external_auth`` is set. Every function receives the
-``McpExternalAuthConfig`` of the mount it describes; none reads ``config.ai``.
+Used only for a mount that has an ``external_auth`` bundle:
+``config.ai.external_auth`` for the default mount, ``McpMount.external_auth`` for
+an extra one. Every function receives the ``McpExternalAuthConfig`` of the mount
+it describes; none reads ``config.ai``.
 The metadata document is written directly (four fields) instead of going
 through the MCP SDK auth models.
 """

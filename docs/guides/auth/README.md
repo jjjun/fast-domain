@@ -1303,6 +1303,9 @@ after the tenant check. See the
 
 When `config.ai.external_auth` is set, the HTTP MCP mount additionally accepts a
 JWT access token issued by an external IdP (for example Auth0, for ChatGPT web).
+An extra mount of `config.ai.mounts` accepts the tokens of its own
+`external_auth` in the same way; with `accept_admin_tokens=False` it accepts
+nothing else.
 Such tokens are accepted by the MCP guard only: they are not fast-domain access
 tokens, no `auth_users` row is read or written for them, and every REST route
 (for example `GET /auth/me`) and every `resolve_stream_auth_user()` caller

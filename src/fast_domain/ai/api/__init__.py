@@ -3,7 +3,9 @@
 Responsibilities (performed once at app startup via ``ai_lifespan``):
 
 1. Register the built-in task log tools when
-   ``config.ai.expose_builtin_task_log_tools`` is true.
+   ``config.ai.expose_builtin_task_log_tools`` is true, and the built-in error
+   log tools when ``config.ai.expose_builtin_error_log_tools`` and
+   ``config.errorlog.enable`` are true.
 2. Import every package in ``config.ai.tool_packages`` so downstream tools
    register themselves as an import side effect (mirrors the dynamic
    ``assets.task_packages`` resolution).
