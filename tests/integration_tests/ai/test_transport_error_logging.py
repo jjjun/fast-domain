@@ -437,7 +437,7 @@ def test_a_valid_request_over_the_copy_limit_is_still_read_in_full(
 # --- responses are unchanged -------------------------------------------------------
 
 
-async def _pass_through(app, scope, receive, send):
+async def _pass_through(app, scope, receive, send, *, mount_name=None):
     await app(scope, receive, send)
 
 

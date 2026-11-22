@@ -73,6 +73,7 @@ fast_domain/ai/
 │   ├── __init__.py      # ツール登録 + mount + ai_lifespan のオーケストレーション
 │   ├── auth_guard.py    # mount に REST 同等の auth を適用する ASGI ガード（HTTP mount 専用）
 │   ├── external_auth.py # 外部 IdP の JWT access token 検証（PyJWT、HTTP 経路から遅延 import）
+│   ├── guard_log.py     # ガードと transport ログが共有するログ helper（logger 名は `fast_domain.ai.api.auth_guard`）
 │   ├── mounts.py        # 追加 mount の検証・factory の呼び出し・登録（`config.ai.mounts`）
 │   ├── protected_resource.py # RFC 9728 metadata route と WWW-Authenticate の組み立て
 │   └── transport_log.py # MCP transport が返した 4xx の理由をログに 1 行出す

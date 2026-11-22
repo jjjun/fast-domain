@@ -754,6 +754,33 @@ def test_the_transport_log_line_of_an_extra_mount_carries_its_name(
     assert lines[0].endswith(", session_id=absent mount=a")
 
 
+def test_the_transport_log_line_of_an_extra_mount_carries_its_name_for_an_admin_token(
+    auth_client_factory, mcpserver_mounts, guard_log
+):
+    # The guard hands the request to the transport log from two places (the
+    # external token path and the admin token path); both must name the mount.
+    client = auth_client_factory(_build_app())
+    with client:
+        admin = create_test_user_with_role(
+            client, email="mount-a-transport-admin@example.com", role="admin"
+        )
+        response = authenticated_request(
+            client,
+            "POST",
+            PATH_A,
+            admin["access_token"],
+            json=_INIT_BODY,
+            headers={"Accept": "text/plain"},
+            follow_redirects=False,
+        )
+
+    assert response.status_code == 406
+    lines = [line for line in _messages(guard_log) if "MCP transport answered" in line]
+    assert len(lines) == 1
+    assert lines[0].startswith("MCP transport answered 406 to ")
+    assert lines[0].endswith(", session_id=absent mount=a")
+
+
 def test_the_log_lines_of_the_default_mount_keep_their_text(
     auth_client_factory, mounts, idp, guard_log, monkeypatch
 ):

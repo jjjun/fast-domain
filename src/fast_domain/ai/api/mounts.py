@@ -21,9 +21,13 @@ from fast_domain.ai.api.protected_resource import (
     metadata_path,
     register_metadata_route,
 )
-from fast_domain.ai.config import McpExternalAuthConfig, McpMount
+from fast_domain.ai.config import (
+    McpExternalAuthConfig,
+    McpMount,
+    external_auth_problems,
+)
 from fast_domain.ai.principal import DEFAULT_MOUNT_NAME
-from fast_domain.ai.server import _send_unavailable
+from fast_domain.ai.server import send_unavailable
 
 logger = get_fast_domain_logger(__name__)
 
@@ -46,7 +50,7 @@ class ExtraMountApp:
     async def __call__(self, scope, receive, send) -> None:
         app = self.app
         if app is None:
-            await _send_unavailable(send)
+            await send_unavailable(send)
             return
         await app(scope, receive, send)
 
@@ -60,7 +64,7 @@ def _mount_label(mount: McpMount, index: int, *, name_is_unique: bool) -> str:
     return f"mount {mount.name!r} (config.ai.mounts[{index}])"
 
 
-def _is_valid_path(path: Any) -> bool:
+def is_valid_mount_path(path: Any) -> bool:
     return (
         isinstance(path, str)
         and path.startswith("/")
@@ -86,13 +90,17 @@ def _is_valid_params(params: Any) -> bool:
     )
 
 
-def _mount_own_problems(
-    mount: McpMount,
-    label: str,
-    *,
-    auth_issuer: str | None,
-    allow_http_loopback: bool,
-) -> list[str]:
+def _split_factory(app_factory: Any) -> tuple[str, str] | None:
+    """Split ``"package.module:function"``; ``None`` for any other value."""
+    if not isinstance(app_factory, str):
+        return None
+    module_path, separator, function_name = app_factory.partition(":")
+    if not separator or not module_path or not function_name:
+        return None
+    return module_path, function_name
+
+
+def _mount_own_problems(mount: McpMount, label: str, *, cfg: Any) -> list[str]:
     """Problems of one mount that do not involve another mount."""
     problems: list[str] = []
     if not isinstance(mount.name, str) or not mount.name:
@@ -102,18 +110,13 @@ def _mount_own_problems(
             f"{label} name {DEFAULT_MOUNT_NAME!r} is reserved for the default mount"
         )
 
-    if not _is_valid_path(mount.path):
+    if not is_valid_mount_path(mount.path):
         problems.append(
             f"{label} path {mount.path!r} must start with '/', must not be '/' "
             "and must not contain whitespace, '?', '#', '{' or '}'"
         )
 
-    module_path, separator, function_name = (
-        mount.app_factory.partition(":")
-        if isinstance(mount.app_factory, str)
-        else ("", "", "")
-    )
-    if not separator or not module_path or not function_name:
+    if _split_factory(mount.app_factory) is None:
         problems.append(
             f"{label} app_factory {mount.app_factory!r} must be "
             "'package.module:function'"
@@ -133,15 +136,13 @@ def _mount_own_problems(
     else:
         problems += [
             f"{label} external_auth: {problem}"
-            for problem in external_auth.validate(
-                auth_issuer=auth_issuer, allow_http_loopback=allow_http_loopback
-            )
+            for problem in external_auth_problems(cfg, external_auth)
         ]
         resource_path = _resource_path(external_auth)
         if (
             resource_path is not None
             and resource_path.rstrip("/")
-            and _is_valid_path(mount.path)
+            and is_valid_mount_path(mount.path)
             and resource_path.rstrip("/") != mount.path.rstrip("/")
         ):
             problems.append(
@@ -180,7 +181,7 @@ def _cross_mount_problems(
     paths += [
         (label, mount.path.rstrip("/"))
         for label, mount in labelled_mounts
-        if _is_valid_path(mount.path)
+        if is_valid_mount_path(mount.path)
     ]
     for position, (first_label, first_path) in enumerate(paths):
         for second_label, second_path in paths[position + 1 :]:
@@ -236,7 +237,6 @@ def mount_problems(cfg: Any) -> list[str]:
         return []
     problems: list[str] = []
     labelled_mounts: list[tuple[str, McpMount]] = []
-    allow_http_loopback = not cfg.auth.is_production_env(cfg.exec_env)
     names = [mount.name for mount in mounts if isinstance(mount, McpMount)]
     for index, mount in enumerate(mounts):
         if not isinstance(mount, McpMount):
@@ -244,12 +244,7 @@ def mount_problems(cfg: Any) -> list[str]:
             continue
         label = _mount_label(mount, index, name_is_unique=names.count(mount.name) == 1)
         labelled_mounts.append((label, mount))
-        problems += _mount_own_problems(
-            mount,
-            label,
-            auth_issuer=cfg.auth.access_token_issuer,
-            allow_http_loopback=allow_http_loopback,
-        )
+        problems += _mount_own_problems(mount, label, cfg=cfg)
     problems += _cross_mount_problems(cfg, labelled_mounts)
     return problems
 
@@ -268,6 +263,14 @@ def _mount_entries(app: Any) -> dict[str, ExtraMountApp]:
         entries: dict[str, ExtraMountApp] = {}
         app.state.ai_extra_mounts = entries
         return entries
+
+
+def register_guard(app: Any, path: str, guard: Any) -> None:
+    """Serve ``guard`` at ``<path>/...`` (mount) and at exactly ``<path>`` (route)."""
+    exact_path = path.rstrip("/")
+    app.mount(exact_path, guard)
+    if exact_path:
+        app.add_route(exact_path, guard, include_in_schema=False)
 
 
 def mount_extra_app(app: Any, mount: McpMount) -> ExtraMountApp:
@@ -290,8 +293,7 @@ def mount_extra_app(app: Any, mount: McpMount) -> ExtraMountApp:
         mount_name=mount.name,
         accept_admin_tokens=mount.accept_admin_tokens,
     )
-    app.mount(exact_path, guard)
-    app.add_route(exact_path, guard, include_in_schema=False)
+    register_guard(app, mount.path, guard)
     if mount.external_auth is not None:
         register_metadata_route(app, mount.external_auth)
     entries[mount.name] = entry
@@ -300,7 +302,13 @@ def mount_extra_app(app: Any, mount: McpMount) -> ExtraMountApp:
 
 
 def _resolve_factory(mount: McpMount) -> Any:
-    module_path, _, function_name = mount.app_factory.partition(":")
+    spec = _split_factory(mount.app_factory)
+    if spec is None:
+        raise RuntimeError(
+            f"MCP mount {mount.name!r}: app_factory {mount.app_factory!r} must be "
+            "'package.module:function'"
+        )
+    module_path, function_name = spec
     try:
         module = import_module(module_path)
     except Exception as exc:

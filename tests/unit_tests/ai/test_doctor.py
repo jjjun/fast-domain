@@ -1327,7 +1327,12 @@ def test_task_prints_the_diagnostics_and_forwards_the_base_url(monkeypatch, caps
     doctor.body(object(), base_url=BASE_URL, no_color=True)
 
     assert "[ok] idp pkce: includes S256" in capsys.readouterr().out
-    assert captured == {"base_url": BASE_URL, "local_url": None, "config": config}
+    assert captured == {
+        "base_url": BASE_URL,
+        "local_url": None,
+        "mount": None,
+        "config": config,
+    }
 
 
 def test_task_forwards_the_local_url(monkeypatch, capsys):
@@ -1342,6 +1347,7 @@ def test_task_forwards_the_local_url(monkeypatch, capsys):
     assert captured == {
         "base_url": BASE_URL,
         "local_url": "http://127.0.0.1:9000",
+        "mount": None,
         "config": config,
     }
 

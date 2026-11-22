@@ -149,12 +149,12 @@ async def handle_streamable_http(scope, receive, send) -> None:
     """ASGI entry point delegating to the active MCP session manager."""
     manager = _active_manager
     if manager is None:
-        await _send_unavailable(send)
+        await send_unavailable(send)
         return
     await manager.handle_request(scope, receive, send)
 
 
-async def _send_unavailable(send) -> None:
+async def send_unavailable(send) -> None:
     body = b'{"detail":"MCP server is not running"}'
     await send(
         {

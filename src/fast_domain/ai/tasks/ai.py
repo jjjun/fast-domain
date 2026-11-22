@@ -31,9 +31,8 @@ def doctor(c, base_url=None, local_url=None, no_color=False, strict=False, mount
     from fast_domain.ai.ops import run_ai_doctor
     from fast_domain.config import config
 
-    options = {"mount": mount} if mount else {}
     diagnostics = run_ai_doctor(
-        config, base_url=base_url, local_url=local_url, **options
+        config, base_url=base_url, local_url=local_url, mount=mount or None
     )
     use_color = should_use_color(color=False if no_color else None)
     for line in format_diagnostic_lines(diagnostics, color=use_color):

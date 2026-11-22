@@ -18,7 +18,8 @@ from __future__ import annotations
 
 import json
 
-from fast_domain import get_fast_domain_logger
+from fast_domain.ai.api import transport_log
+from fast_domain.ai.api.guard_log import log_info, loggable
 from fast_domain.ai.api.protected_resource import (
     challenge,
     insufficient_scope_challenge,
@@ -31,13 +32,8 @@ from fast_domain.ai.principal import (
     McpPrincipal,
 )
 
-logger = get_fast_domain_logger(__name__)
-
 # The MCP mount is gated by the same role the REST task endpoints require.
 REQUIRED_ROLE = "admin"
-
-# Values taken from a verified token are logged with repr, cut to this length.
-MAX_LOGGED_VALUE_LENGTH = 200
 
 
 class AuthGuardASGIApp:
@@ -75,8 +71,6 @@ class AuthGuardASGIApp:
         if scope["type"] != "http":
             return
 
-        # Imported lazily: transport_log reuses this module's logger and _loggable.
-        from fast_domain.ai.api.transport_log import call_with_transport_log
         from fast_domain.config import config
 
         if not config.auth.enable:
@@ -101,7 +95,9 @@ class AuthGuardASGIApp:
                     principal = await self._authorize_external(token, send)
                     if principal is not None:
                         _set_principal(scope, principal)
-                        await call_with_transport_log(self.app, scope, receive, send)
+                        await transport_log.call_with_transport_log(
+                            self.app, scope, receive, send, mount_name=self.mount_name
+                        )
                     return
 
         if not self.accept_admin_tokens:
@@ -142,7 +138,9 @@ class AuthGuardASGIApp:
                 mount=self._principal_mount(),
             ),
         )
-        await call_with_transport_log(self.app, scope, receive, send)
+        await transport_log.call_with_transport_log(
+            self.app, scope, receive, send, mount_name=self.mount_name
+        )
 
     def _principal_mount(self) -> str:
         return DEFAULT_MOUNT_NAME if self.mount_name is None else self.mount_name
@@ -185,7 +183,7 @@ class AuthGuardASGIApp:
                 raise
             return None
 
-        _log_info(
+        log_info(
             self.mount_name,
             "MCP external token accepted: iss=%s sub=%s",
             external_auth.issuer,
@@ -207,26 +205,6 @@ def _set_principal(scope, principal: McpPrincipal) -> None:
     scope["state"] = {**(scope.get("state") or {}), MCP_PRINCIPAL_STATE_KEY: principal}
 
 
-def _log_info(mount_name: str | None, message: str, *args) -> None:
-    """Log an INFO line; an extra mount's lines end with ``mount=<name>``."""
-    if mount_name is None:
-        logger.info(message, *args)
-    else:
-        logger.info(message + " mount=%s", *args, mount_name)
-
-
-def _loggable(value) -> str:
-    """``repr`` of a value from a verified token, at most 200 characters.
-
-    ``repr`` escapes newlines and other control characters, so a value cannot
-    forge a log line.
-    """
-    text = repr(value)
-    if len(text) <= MAX_LOGGED_VALUE_LENGTH:
-        return text
-    return text[: MAX_LOGGED_VALUE_LENGTH - 3] + "..."
-
-
 def _log_rejection(
     exc, external_auth: McpExternalAuthConfig, mount_name: str | None = None
 ) -> None:
@@ -243,31 +221,31 @@ def _log_rejection(
 
     if isinstance(exc, InvalidExternalTokenError):
         if exc.detail == "audience":
-            _log_info(
+            log_info(
                 mount_name,
                 "MCP external token rejected: %s (%s): token aud=%s, "
                 "configured resource=%s",
                 exc.reason,
                 exc.detail,
-                _loggable(exc.token_audience),
-                _loggable(external_auth.resource),
+                loggable(exc.token_audience),
+                loggable(external_auth.resource),
             )
         else:
-            _log_info(
+            log_info(
                 mount_name,
                 "MCP external token rejected: %s (%s)",
                 exc.reason,
                 exc.detail,
             )
     elif isinstance(exc, SubjectNotAllowedError):
-        _log_info(
+        log_info(
             mount_name,
             "MCP external token rejected: %s (sub=%s)",
             exc.reason,
-            _loggable(exc.subject),
+            loggable(exc.subject),
         )
     else:
-        _log_info(mount_name, "MCP external token rejected: %s", exc.reason)
+        log_info(mount_name, "MCP external token rejected: %s", exc.reason)
 
 
 def _log_unrouted_bearer(
@@ -282,14 +260,14 @@ def _log_unrouted_bearer(
 
     kind = unrouted_bearer_kind(token)
     if kind == "not_jwt":
-        _log_info(
+        log_info(
             mount_name,
             "MCP bearer token rejected: it is not a JWT; an opaque or "
             "encrypted access token usually means the IdP did not apply the "
             "API audience",
         )
     elif kind == "other_issuer" and mount_name is None:
-        _log_info(
+        log_info(
             mount_name,
             "MCP bearer token rejected: it has another issuer than "
             "config.ai.external_auth.issuer, so it was tried as a fast-domain "
@@ -302,7 +280,7 @@ def _log_unrouted_bearer(
             if admin_accepted
             else "this mount accepts external tokens only"
         )
-        _log_info(
+        log_info(
             mount_name,
             "MCP bearer token rejected: it has another issuer than "
             "external_auth.issuer of this mount, so %s; compare the issuer "

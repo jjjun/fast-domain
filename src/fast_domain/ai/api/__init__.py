@@ -35,11 +35,12 @@ from fast_domain.ai.api.auth_guard import AuthGuardASGIApp
 from fast_domain.ai.api.mounts import (
     build_extra_mounts,
     mount_extra_app,
+    register_guard,
     start_extra_mounts,
     validate_mounts,
 )
 from fast_domain.ai.api.protected_resource import register_metadata_route
-from fast_domain.ai.config import McpExternalAuthConfig
+from fast_domain.ai.config import McpExternalAuthConfig, external_auth_problems
 from fast_domain.ai.server import handle_streamable_http, mcp_session_lifespan
 from fast_domain.config import config
 
@@ -93,18 +94,13 @@ def mount_ai_app(
     if _is_already_mounted(app, exact_path):
         return
     guard = AuthGuardASGIApp(handle_streamable_http, external_auth)
-    app.mount(mount_path, guard)
-    if exact_path:
-        app.add_route(exact_path, guard, include_in_schema=False)
+    register_guard(app, mount_path, guard)
     logger.info("Mounted MCP server at %s", mount_path)
 
 
 def validate_external_auth(cfg: Any, external_auth: McpExternalAuthConfig) -> None:
     """Fail startup when ``external_auth`` is misconfigured (every environment)."""
-    problems = external_auth.validate(
-        auth_issuer=cfg.auth.access_token_issuer,
-        allow_http_loopback=not cfg.auth.is_production_env(cfg.exec_env),
-    )
+    problems = external_auth_problems(cfg, external_auth)
     if problems:
         raise RuntimeError(
             "Invalid config.ai.external_auth: " + "; ".join(problems) + "."

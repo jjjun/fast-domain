@@ -39,13 +39,19 @@ import httpx
 from jwt import PyJWTError
 from jwt.algorithms import RSAAlgorithm
 
-from fast_domain.ai.api.mounts import _is_valid_path, mount_problems
+from fast_domain.ai.api.guard_log import loggable
+from fast_domain.ai.api.mounts import is_valid_mount_path, mount_problems
 from fast_domain.ai.api.protected_resource import (
     metadata_path,
     metadata_url,
     public_paths,
 )
-from fast_domain.ai.config import McpExternalAuthConfig, McpMount, _is_loopback_host
+from fast_domain.ai.config import (
+    McpExternalAuthConfig,
+    McpMount,
+    external_auth_problems,
+    is_loopback_host,
+)
 from fast_domain.ai.principal import DEFAULT_MOUNT_NAME
 from fast_domain.auth.ops.doctor import Diagnostic
 from fast_domain.egress.config import EGRESS_PROFILE_AUTH
@@ -53,7 +59,6 @@ from fast_domain.egress.httpx_client import build_routed_httpx_client
 
 IDP_TIMEOUT_SECONDS = 10.0
 PROBE_TIMEOUT_SECONDS = 5.0
-MAX_SHOWN_LENGTH = 200
 
 CHATGPT_STABLE_REDIRECT_URI = "https://chatgpt.com/connector_platform_oauth_redirect"
 CHATGPT_STABLE_CLIENT_ID = "https://chatgpt.com/oauth/client.json"
@@ -90,7 +95,7 @@ def run_ai_doctor(
                 diagnostics,
                 "fail",
                 "mount",
-                f"unknown mount {_shown(mount)}; configured mounts: "
+                f"unknown mount {loggable(mount)}; configured mounts: "
                 + ", ".join([DEFAULT_MOUNT_NAME, *_mount_names(config)]),
             )
             return diagnostics
@@ -159,14 +164,6 @@ def _client(injected: httpx.Client | None, build: Callable[[], httpx.Client]):
 
 def _add(diagnostics: list[Diagnostic], level: str, name: str, message: str) -> None:
     diagnostics.append(Diagnostic(level=level, name=name, message=message))
-
-
-def _shown(value: Any) -> str:
-    """``repr`` of a value from a remote document, cut to ``MAX_SHOWN_LENGTH``."""
-    text = repr(value)
-    if len(text) <= MAX_SHOWN_LENGTH:
-        return text
-    return text[: MAX_SHOWN_LENGTH - 3] + "..."
 
 
 # --- configuration -------------------------------------------------------------
@@ -278,10 +275,7 @@ def _check_external_auth(
         )
         return False
 
-    problems = external_auth.validate(
-        auth_issuer=config.auth.access_token_issuer,
-        allow_http_loopback=not config.auth.is_production_env(config.exec_env),
-    )
+    problems = external_auth_problems(config, external_auth)
     if not problems:
         _add(diagnostics, "ok", "external_auth config", "external_auth config is valid")
         return True
@@ -307,7 +301,7 @@ def _check_production_opt_in(diagnostics: list[Diagnostic], config: Any) -> None
 
 def _mcp_path(external_auth: McpExternalAuthConfig, mount: McpMount | None) -> str:
     """MCP path of a mount: its own ``path``, or the path of ``resource`` (default mount)."""
-    if mount is not None and _is_valid_path(mount.path):
+    if mount is not None and is_valid_mount_path(mount.path):
         return mount.path.rstrip("/")
     return public_paths(external_auth)[0]
 
@@ -443,8 +437,8 @@ def _check_issuer(
         diagnostics,
         "fail",
         "idp issuer",
-        f"document issuer is {_shown(advertised)} but the configured issuer is "
-        f"{_shown(external_auth.issuer)}; the issuer is compared as an exact string",
+        f"document issuer is {loggable(advertised)} but the configured issuer is "
+        f"{loggable(external_auth.issuer)}; the issuer is compared as an exact string",
     )
 
 
@@ -461,8 +455,8 @@ def _check_jwks_uri(
         diagnostics,
         "warn",
         "idp jwks_uri",
-        f"document jwks_uri is {_shown(advertised)} but the configured jwks_url is "
-        f"{_shown(external_auth.jwks_url)}",
+        f"document jwks_uri is {loggable(advertised)} but the configured jwks_url is "
+        f"{loggable(external_auth.jwks_url)}",
     )
 
 
@@ -476,7 +470,7 @@ def _check_pkce(diagnostics: list[Diagnostic], document: dict) -> None:
         "fail",
         "idp pkce",
         "code_challenge_methods_supported lacks S256 (ChatGPT refuses the "
-        f"server): {_shown(methods)}",
+        f"server): {loggable(methods)}",
     )
 
 
@@ -492,7 +486,7 @@ def _is_https_url(value: Any) -> bool:
 
 def _check_endpoints(diagnostics: list[Diagnostic], document: dict) -> None:
     bad = [
-        f"{name}={_shown(document.get(name))}"
+        f"{name}={loggable(document.get(name))}"
         for name in ("authorization_endpoint", "token_endpoint")
         if not _is_https_url(document.get(name))
     ]
@@ -542,7 +536,7 @@ def _check_client_registration(diagnostics: list[Diagnostic], document: dict) ->
         options.append("CIMD")
     registration_endpoint = document.get("registration_endpoint")
     if isinstance(registration_endpoint, str) and registration_endpoint:
-        options.append(f"DCR (registration_endpoint {_shown(registration_endpoint)})")
+        options.append(f"DCR (registration_endpoint {loggable(registration_endpoint)})")
     _add(
         diagnostics,
         "hint",
@@ -635,17 +629,12 @@ def _check_base_url(
     mcp_path: str,
     public_list: list[str],
 ) -> None:
-    try:
-        parts = urlsplit(base_url)
-        valid = parts.scheme in ("http", "https") and bool(parts.hostname)
-    except ValueError:
-        valid = False
-    if not valid:
+    if not _is_http_url(base_url):
         _add(
             diagnostics,
             "fail",
             "base-url",
-            f"--base-url must be an absolute http(s) URL, got {_shown(base_url)}",
+            f"--base-url must be an absolute http(s) URL, got {loggable(base_url)}",
         )
         return
     base = base_url.rstrip("/")
@@ -679,13 +668,13 @@ def _check_metadata_route(
     problems = []
     if document.get("resource") != external_auth.resource:
         problems.append(
-            f"resource is {_shown(document.get('resource'))}, "
-            f"expected {_shown(external_auth.resource)}"
+            f"resource is {loggable(document.get('resource'))}, "
+            f"expected {loggable(external_auth.resource)}"
         )
     if document.get("authorization_servers") != [external_auth.issuer]:
         problems.append(
-            f"authorization_servers is {_shown(document.get('authorization_servers'))}, "
-            f"expected {_shown([external_auth.issuer])}"
+            f"authorization_servers is {loggable(document.get('authorization_servers'))}, "
+            f"expected {loggable([external_auth.issuer])}"
         )
     if problems:
         _add(diagnostics, "fail", "metadata route", f"GET {url}: " + "; ".join(problems))
@@ -766,7 +755,7 @@ def _check_challenge(
         "fail",
         "challenge",
         f"anonymous POST {url} returned HTTP {response.status_code} with "
-        f"WWW-Authenticate {_shown(header)}; expected 401 containing {expected}",
+        f"WWW-Authenticate {loggable(header)}; expected 401 containing {expected}",
     )
 
 
@@ -855,7 +844,7 @@ def _check_exposure(
             diagnostics,
             "fail",
             "local-url",
-            f"--local-url must be an absolute http(s) URL, got {_shown(local_url)}",
+            f"--local-url must be an absolute http(s) URL, got {loggable(local_url)}",
         )
         return
     local_base = local_url.rstrip("/")
@@ -871,7 +860,7 @@ def _check_exposure(
             f"resource origin {resource_origin}, so it is not the public host",
         )
         return
-    if _is_loopback_host(urlsplit(base).hostname) or base_origin == _origin(local_base):
+    if is_loopback_host(urlsplit(base).hostname) or base_origin == _origin(local_base):
         _add(
             diagnostics,
             "hint",

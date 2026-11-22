@@ -13,8 +13,7 @@ from __future__ import annotations
 import json
 import re
 
-from fast_domain.ai.api.auth_guard import _log_info, _loggable, logger
-from fast_domain.ai.principal import DEFAULT_MOUNT_NAME, get_mcp_principal
+from fast_domain.ai.api.guard_log import log_info, loggable, logger
 
 # Request body bytes copied for the label. The app still reads every byte.
 MAX_REQUEST_BODY_BYTES = 65536
@@ -33,11 +32,15 @@ _INPUT_VALUE = re.compile(
 )
 
 
-async def call_with_transport_log(app, scope, receive, send) -> None:
+async def call_with_transport_log(
+    app, scope, receive, send, *, mount_name: str | None = None
+) -> None:
     """Run ``app`` and log its 4xx answer once, after the last body chunk.
 
     ``receive`` and ``send`` messages are passed on unchanged and in order. The
     wrapper never calls ``receive`` itself, so it never reads the body for the app.
+    ``mount_name`` is ``None`` for the default mount; the line of an extra mount
+    ends with ``mount=<name>``.
     """
     request_body = bytearray()
     request_size = 0
@@ -74,6 +77,7 @@ async def call_with_transport_log(app, scope, receive, send) -> None:
             try:
                 _log_transport_error(
                     scope,
+                    mount_name,
                     answered,
                     describe_request(
                         bytes(request_body), request_size > MAX_REQUEST_BODY_BYTES
@@ -139,30 +143,20 @@ def _header(scope, name: bytes) -> str | None:
     return None
 
 
-def _extra_mount_name(scope) -> str | None:
-    """Name of the extra mount that served ``scope``; ``None`` for the default mount.
-
-    Read from the principal the guard stores before it calls the app. The line
-    of an extra mount ends with ``mount=<name>``.
-    """
-    principal = get_mcp_principal(scope)
-    if principal is None or principal.mount == DEFAULT_MOUNT_NAME:
-        return None
-    return principal.mount
-
-
-def _log_transport_error(scope, status: int, rpc: str, detail: str) -> None:
+def _log_transport_error(
+    scope, mount_name: str | None, status: int, rpc: str, detail: str
+) -> None:
     # The session id value is never logged, only whether the header was sent.
     session_id = "present" if _header(scope, b"mcp-session-id") is not None else "absent"
-    _log_info(
-        _extra_mount_name(scope),
+    log_info(
+        mount_name,
         "MCP transport answered %s to %s: %s; protocol_version=%s, accept=%s, "
         "content_type=%s, session_id=%s",
         status,
-        _loggable(rpc),
-        _loggable(detail),
-        _loggable(_header(scope, b"mcp-protocol-version")),
-        _loggable(_header(scope, b"accept")),
-        _loggable(_header(scope, b"content-type")),
+        loggable(rpc),
+        loggable(detail),
+        loggable(_header(scope, b"mcp-protocol-version")),
+        loggable(_header(scope, b"accept")),
+        loggable(_header(scope, b"content-type")),
         session_id,
     )

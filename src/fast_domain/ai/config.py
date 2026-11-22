@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ipaddress
 from dataclasses import dataclass, field
+from typing import Any
 from urllib.parse import urlsplit
 
 from basekit.discovery import normalize_paths
@@ -20,7 +21,7 @@ def _is_header_safe(value: str) -> bool:
     return all(0x21 <= ord(char) <= 0x7E and char not in '"\\' for char in value)
 
 
-def _is_loopback_host(host: str | None) -> bool:
+def is_loopback_host(host: str | None) -> bool:
     if host is None:
         return False
     if host == "localhost":
@@ -67,7 +68,7 @@ def _url_problems(
     if (
         parts.scheme == "http"
         and allow_http_loopback is not None
-        and _is_loopback_host(host)
+        and is_loopback_host(host)
     ):
         if allow_http_loopback:
             return []
@@ -202,6 +203,18 @@ class McpExternalAuthConfig:
         ):
             problems.append("jwks_cache_seconds must be a positive integer")
         return problems
+
+
+def external_auth_problems(cfg: Any, external_auth: McpExternalAuthConfig) -> list[str]:
+    """Problems of ``external_auth`` for the application config ``cfg``.
+
+    ``cfg`` is ``fast_domain.config.config`` (or a stand-in): only its ``auth``
+    and ``exec_env`` are read, so this module does not import it.
+    """
+    return external_auth.validate(
+        auth_issuer=cfg.auth.access_token_issuer,
+        allow_http_loopback=not cfg.auth.is_production_env(cfg.exec_env),
+    )
 
 
 @dataclass

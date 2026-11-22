@@ -31,7 +31,7 @@ from fast_domain.ai.api.protected_resource import (
     metadata_path,
     metadata_url,
 )
-from fast_domain.ai.config import McpExternalAuthConfig
+from fast_domain.ai.config import McpExternalAuthConfig, external_auth_problems
 from fast_domain.auth.config import AuthConfig
 from fast_domain.testing import mock_external_idp
 
@@ -578,6 +578,33 @@ def test_validate_external_auth_compares_with_the_auth_issuer():
 
     with pytest.raises(RuntimeError, match="access_token_issuer"):
         validate_external_auth(cfg, external_auth)
+
+
+def test_external_auth_problems_accepts_http_loopback_outside_production():
+    external_auth = _valid_config(resource="http://localhost:8110/mcp")
+    cfg = SimpleNamespace(exec_env="dev", auth=AuthConfig())
+
+    assert external_auth_problems(cfg, external_auth) == []
+
+
+def test_external_auth_problems_rejects_http_loopback_in_production():
+    external_auth = _valid_config(resource="http://localhost:8110/mcp")
+    cfg = SimpleNamespace(exec_env="prod", auth=AuthConfig())
+
+    problems = external_auth_problems(cfg, external_auth)
+
+    assert any(problem.startswith("resource") for problem in problems)
+
+
+def test_external_auth_problems_reports_the_auth_issuer_collision():
+    external_auth = _valid_config()
+    cfg = SimpleNamespace(
+        exec_env="dev", auth=AuthConfig(access_token_issuer=external_auth.issuer)
+    )
+
+    assert external_auth_problems(cfg, external_auth) == [
+        "issuer must differ from config.auth.access_token_issuer"
+    ]
 
 
 # --- protected resource metadata -------------------------------------------
