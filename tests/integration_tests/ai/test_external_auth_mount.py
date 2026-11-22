@@ -461,3 +461,48 @@ def test_external_token_is_accepted_when_fast_domain_bearer_is_disabled(
 
     assert external.status_code == 200
     assert fast_domain.status_code == 401
+
+
+# --- the default mount published under another path than it is served at --------
+
+
+def test_default_mount_may_be_published_under_another_path_than_it_is_served_at(
+    ai_enabled, auth_client_factory, external_auth, idp
+):
+    # A reverse proxy publishes the mount at /public/mcp and rewrites that path to
+    # config.ai.mount_path (/mcp). Startup does not compare the two for the
+    # default mount (an extra mount is refused for the same difference); see
+    # "Startup validation" in docs/guides/ai/README.md.
+    public_resource = "https://api.example.test/public/mcp"
+    public_metadata_path = "/.well-known/oauth-protected-resource/public/mcp"
+    external_auth.resource = public_resource
+    client = auth_client_factory(build_app())
+    with client:
+        anonymous = _post_mcp(client)
+        public_audience = _post_mcp(client, idp.mint(aud=public_resource))
+        served_audience = _post_mcp(client, idp.mint(aud=RESOURCE))
+        at_public_path = client.post(
+            "/public/mcp",
+            json=INIT_BODY,
+            headers={
+                **MCP_HEADERS,
+                "Authorization": f"Bearer {idp.mint(aud=public_resource)}",
+            },
+        )
+        public_metadata = client.get(public_metadata_path)
+        served_metadata = client.get(METADATA_PATH)
+
+    # The app answers at config.ai.mount_path only; the rewrite is the proxy's job.
+    assert anonymous.status_code == 401
+    assert at_public_path.status_code == 404
+    # Everything a client or the IdP sees follows the public URL: the metadata
+    # route, the challenge that points at it, and the audience of a token.
+    assert anonymous.headers["www-authenticate"] == (
+        f'Bearer resource_metadata="https://api.example.test{public_metadata_path}"'
+    )
+    assert public_metadata.status_code == 200
+    assert public_metadata.json()["resource"] == public_resource
+    assert served_metadata.status_code == 404
+    assert public_audience.status_code == 200
+    assert served_audience.status_code == 401
+    assert served_audience.json() == {"detail": "Invalid access token"}
