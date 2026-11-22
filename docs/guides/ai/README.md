@@ -740,6 +740,9 @@ application builds the MCP server of each mount itself, through `app_factory`.
 With `config.ai.mounts` empty (the default) nothing changes: same routes, status
 codes, headers and log lines. There is no switch to turn the default mount off.
 
+For the Auth0, forwarder and ChatGPT side of an extra mount see
+[Connecting through an extra mount](./chatgpt_auth0.md#connecting-through-an-extra-mount).
+
 ```python
 from fast_domain.ai.config import McpExternalAuthConfig, McpMount
 

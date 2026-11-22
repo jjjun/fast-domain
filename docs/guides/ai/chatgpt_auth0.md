@@ -9,6 +9,12 @@ The mechanism is IdP-neutral. This walkthrough uses Auth0 because it is the firs
 IdP in use. Which IdP, its registration and who is allowed are deployment policy
 and belong to the downstream application's config hook.
 
+The checklist and the walkthrough describe the default mount
+(`config.ai.external_auth`, served at `config.ai.mount_path`). For an extra mount
+of `config.ai.mounts`, read them first and then
+[Connecting through an extra mount](#connecting-through-an-extra-mount), which
+lists what differs.
+
 > The dev-server walkthrough below was exercised end to end on 2026-11-22: a
 > ChatGPT web plugin signed in through an Auth0 Free tenant with a
 > pre-registered client, listed the tools and ran one, through a Cloudflare
@@ -270,6 +276,179 @@ checks the setup, and the server log says why a token was rejected.
    the Credentials tab of the Auth0 client (checklist steps 5 and 9).
 8. **After a test, update the two lists below** with what was observed.
 
+## Connecting through an extra mount
+
+An extra mount ([Extra MCP mounts](./README.md#extra-mcp-mounts)) is one more MCP
+URL of the same process, with its own token audience and its own list of allowed
+people. To ChatGPT and to Auth0 it is a separate MCP server: everything above
+applies once per mount, with the differences below.
+
+> No extra mount has been connected from the real ChatGPT and Auth0 yet. This
+> section follows from the mechanism and from the integration tests
+> (`tests/integration_tests/ai/test_extra_mounts.py`); the forwarder rules are an
+> example that was not run. See [Not verified](#not-verified).
+
+The examples use a mount named `shop-a` at `/stores/shop-a/mcp`, so its public
+URL is `https://api.example.com/stores/shop-a/mcp`.
+
+### What is per mount and what is shared
+
+| Item | Per mount or shared |
+| --- | --- |
+| Public MCP URL = `resource` = Auth0 API Identifier = token `aud` (checklist steps 1 and 4) | Per mount. The path of the URL must equal the mount `path`; startup fails otherwise |
+| Auth0 API (step 4) | One API per mount, each with RS256 and "Allow Offline Access" |
+| Tenant, Settings > Advanced, the database connection (steps 2, 3 and 6) | Shared. Done once for the tenant |
+| `issuer` and `jwks_url` (step 8) | Shared by all mounts of one tenant. The JWKS cache is keyed by URL, so the mounts share one key set |
+| Operator users (step 7) | Created once per person. The `user_id` goes into the `allowed_subjects` of each mount that person may use, and into no other list |
+| Metadata path | Per mount: `/.well-known/oauth-protected-resource` followed by the mount path, here `/.well-known/oauth-protected-resource/stores/shop-a/mcp` |
+| ChatGPT plugin (step 9) | One plugin per mount, with the public URL of that mount as the Server URL |
+| Client for ChatGPT (step 5) | Not decided by fast-domain: the guard never sees the client id. Whether one Auth0 client can serve several plugins was not tried |
+
+### Who may enter a mount
+
+The list of allowed subjects of a mount is what keeps a person out of it. The
+token audience is not: it only stops a token that was issued for one mount from
+being replayed at another (see [Guard](./README.md#guard)).
+
+- With the settings of the checklist (one database connection, User-Delegated
+  Access "All apps allowed") nothing in Auth0 limits which user may get a token
+  for which API. Expect Auth0 to issue a token for the API of `shop-b` to a
+  person who should use only `shop-a`; the `allowed_subjects` of `shop-b` then
+  answers `403`. Do not treat "this person has no token for that mount" as a
+  barrier.
+- Declare a mount that must take nothing but its own people with
+  `accept_admin_tokens=False`. A fast-domain admin token then gets `401` there.
+- The default mount at `config.ai.mount_path` is always registered; there is no
+  switch to turn it off. When only the extra mounts are meant to be reached from
+  outside, leave `config.ai.external_auth` unset (the default mount then accepts
+  fast-domain admin tokens only and has no metadata route) and do not forward its
+  path. When the default mount is public too, keep its `allowed_subjects`
+  separate: a person listed there reaches the tools of the default mount.
+
+### Config hook
+
+The hook declares the mount; see [Extra MCP mounts](./README.md#extra-mcp-mounts)
+for the fields and the factory contract.
+
+```python
+from fast_domain.ai.config import McpExternalAuthConfig, McpMount
+
+
+def hook_config(config):
+    config.ai.enable = True
+    config.ai.allow_in_production = True  # one flag for every mount
+    config.ai.mounts = [
+        McpMount(
+            name="shop-a",
+            path="/stores/shop-a/mcp",
+            app_factory="domains.rakuten.mcp.server:create_mount",
+            accept_admin_tokens=False,
+            params={"store": "shop-a"},
+            external_auth=McpExternalAuthConfig(
+                # Step 8: the same two values for every mount of the tenant.
+                issuer="https://tenant.example.auth0.com/",
+                jwks_url="https://tenant.example.auth0.com/.well-known/jwks.json",
+                # Steps 1 and 4: this mount's public URL and API Identifier.
+                resource="https://api.example.com/stores/shop-a/mcp",
+                # Step 7: the people of this mount only.
+                allowed_subjects=["auth0|0123456789abcdef"],
+            ),
+        ),
+    ]
+    return config
+```
+
+A deployment that supplies the per-mount values from the environment calls
+`apply_ai_mount_env_overrides(config)` in the hook and sets
+`FAST_DOMAIN_AI_MOUNT_SHOP_A_EXTERNAL_AUTH_*`; see
+[Environment variables for mounts](./README.md#environment-variables-for-mounts).
+The `FAST_DOMAIN_AI_EXTERNAL_AUTH_*` variables of the walkthrough configure the
+default mount only.
+
+### Forwarder
+
+Each mount adds two public paths: its MCP path and its metadata path. With the
+Cloudflare Tunnel of the walkthrough that is one more anchored pair of rules per
+mount, before the final `http_status:404` rule:
+
+```yaml
+ingress:
+  - hostname: api.example.com
+    path: ^/stores/shop-a/mcp$
+    service: http://127.0.0.1:<server_port>
+  - hostname: api.example.com
+    path: ^/\.well-known/oauth-protected-resource/stores/shop-a/mcp$
+    service: http://127.0.0.1:<server_port>
+  - service: http_status:404
+```
+
+- `path` is a regular expression: escape a `.` or another special character of
+  the mount path.
+- The `public paths` line of `ai.doctor --mount shop-a` prints the two paths of
+  the mount first, then those of every other mount whose `resource` has the same
+  origin, because one forwarder in front of that origin serves them all.
+- A rule that passes everything under `/stores/` or under `/stores/shop-a/` is
+  reported by the `exposure` check (it probes a sibling of the mount path). A
+  rule that matches any name in the middle of the path
+  (`^/stores/[^/]+/mcp$`) is not: the doctor does not probe other names. Such a
+  rule forwards names that are not mounts, which the server answers with `404`.
+
+### Doctor and checks
+
+Run the doctor once per mount, from the application that declares the mount:
+
+```bash
+uv run invoke ai.doctor --mount shop-a --base-url https://api.example.com --strict
+```
+
+- Every check of the walkthrough (step 4) then reads the bundle and the path of
+  that mount. The first line names the mount.
+- A run without `--mount` checks the default mount only. When the default mount
+  has no `external_auth` it reports a `[fail]` for `external_auth present`, so
+  with `--strict` it exits with status 1 although the extra mounts are fine.
+- `mount config` reports, for all mounts at once, what startup would refuse (a
+  `resource` path that differs from the mount `path`, overlapping paths, two
+  mounts with the same `resource`).
+
+After deployment, the checks of
+[Checks after deployment](#checks-after-deployment) apply with the paths of the
+mount:
+
+- `GET https://api.example.com/.well-known/oauth-protected-resource/stores/shop-a/mcp`
+  returns the document with the `resource` of the mount.
+- An anonymous `POST https://api.example.com/stores/shop-a/mcp` returns `401`
+  with a `WWW-Authenticate` that points at that metadata URL.
+- A token of a person in the mount's `allowed_subjects` returns `200`; a token of
+  any other user of the tenant returns `403`; a token that was issued for another
+  mount returns `401`.
+- The production security check lists each extra mount (name, path, whether
+  `external_auth` is configured, `accept_admin_tokens`) in the detail of the MCP
+  check.
+
+### Trying it and reading the log
+
+The fast-domain dev server declares no extra mount, so an extra mount is tried
+with the dev server of the application that declares it. Steps 1, 2 and 4 to 8 of
+[Trying it with the fast-domain dev server](#trying-it-with-the-fast-domain-dev-server)
+apply, with the paths, the doctor command and the values of this section; step 3
+is replaced by the config hook above.
+
+The guard's log lines of an extra mount end with ` mount=<name>`, so one log
+shows which mount accepted or rejected a token:
+
+```text
+MCP external token accepted: iss=... sub=... mount=shop-a
+MCP external token rejected: subject_not_allowed (sub=...) mount=shop-a
+```
+
+The table of step 7 applies with these additions:
+
+| Log line | Likely cause | Fix |
+| --- | --- | --- |
+| `invalid_token (audience): token aud=..., configured resource=... mount=shop-a` | The plugin was created with the URL of another mount, or the `resource` of the mount and the Identifier of its API differ | Compare the logged `aud` with the `resource` of the mount named in the line |
+| `subject_not_allowed (sub=...) mount=shop-a` | The person signed in correctly but is not in the list of this mount (being in the list of another mount does not count) | Add the logged `sub` to the `allowed_subjects` of this mount, if the person should use it |
+| `bearer token rejected: it has another issuer than external_auth.issuer of this mount, so this mount accepts external tokens only; ... mount=shop-a` | A JWT of another issuer reached a mount with `accept_admin_tokens=False`: the `issuer` of the mount differs from the token `iss` (trailing slash), or a fast-domain token was sent | Copy `issuer` verbatim from the discovery document. A fast-domain admin token is refused here on purpose |
+
 ## Observed on first contact (2026-11-22)
 
 - ChatGPT followed the challenge. After each anonymous `401` it requested the
@@ -318,3 +497,8 @@ checks the setup, and the server log says why a token was rejected.
   `mcp` 2.x (only a tool run was checked).
 - Whether the Auth0 settings used stay available after the tenant's trial of
   paid features ends (the test tenant was in its trial period).
+- An extra mount: no plugin has been connected to a mount of `config.ai.mounts`
+  through the real ChatGPT, Auth0 and a forwarder. Open points there: whether one
+  Auth0 client can serve the plugins of several mounts, whether Auth0 issues a
+  token for one API to every user of the tenant (expected from the settings, not
+  seen), and the Cloudflare Tunnel rules for a mount path.
