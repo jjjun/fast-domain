@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+from contextlib import AsyncExitStack, asynccontextmanager
 from types import SimpleNamespace
 
 import pytest
@@ -14,9 +15,11 @@ pytest.importorskip("mcp")
 from fast_domain.ai import McpPrincipal, get_mcp_principal
 from fast_domain.ai.api.auth_guard import AuthGuardASGIApp, _set_principal
 from fast_domain.ai.api.mounts import (
+    BuiltMount,
     ExtraMountApp,
     build_mount_app,
     mount_problems,
+    start_extra_mounts,
     validate_mounts,
 )
 from fast_domain.ai.config import AiConfig, McpExternalAuthConfig, McpMount
@@ -469,6 +472,30 @@ async def test_an_extra_mount_answers_503_until_its_app_is_set():
     await entry({"type": "http"}, None, send)
 
     assert calls == [{"type": "http"}]
+
+
+async def test_a_mount_stops_serving_before_its_lifespan_is_left():
+    # Otherwise a request could reach a server that is shutting down.
+    entry = ExtraMountApp()
+    app = SimpleNamespace(state=SimpleNamespace(ai_extra_mounts={"a": entry}))
+    seen = []
+
+    async def asgi_app(scope, receive, send):
+        pass
+
+    @asynccontextmanager
+    async def lifespan():
+        seen.append(("enter", entry.app))
+        yield
+        seen.append(("exit", entry.app))
+
+    built = [BuiltMount(_mount("a", "/shops/a"), asgi_app, lifespan())]
+    async with AsyncExitStack() as stack:
+        await start_extra_mounts(app, built, stack)
+        assert entry.app is asgi_app
+
+    assert seen == [("enter", None), ("exit", None)]
+    assert entry.app is None
 
 
 # --- principal ----------------------------------------------------------------

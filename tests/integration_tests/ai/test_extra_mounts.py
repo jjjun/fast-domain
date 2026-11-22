@@ -637,6 +637,25 @@ def test_the_lifespan_of_an_mcpserver_runs_with_the_app(
     assert lifespan_events[2:] == [("exit", "b"), ("exit", "a")]
 
 
+def test_a_mount_answers_503_after_its_lifespan_has_ended(
+    auth_client_factory, mounts, idp
+):
+    client = auth_client_factory(_build_app())
+
+    with client:
+        during = _post(client, PATH_A, _token_a(idp))
+    after = [
+        _post(client, PATH_A, _token_a(idp)),
+        _post(client, PATH_B, _token_b(idp)),
+    ]
+    anonymous = _post(client, PATH_A)
+
+    assert during.status_code == 200
+    assert [response.status_code for response in after] == [503, 503]
+    # The guard stays in front of a stopped mount: 503 is for authorized callers.
+    assert anonymous.status_code == 401
+
+
 def test_a_second_start_of_the_app_builds_the_mounts_again(
     auth_client_factory, mcpserver_mounts, idp, lifespan_events
 ):
