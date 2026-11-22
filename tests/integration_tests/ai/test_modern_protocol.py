@@ -11,7 +11,6 @@ SDK client. Every request sets ``follow_redirects=False``.
 from __future__ import annotations
 
 import json
-import logging
 from dataclasses import dataclass
 
 import pytest
@@ -21,18 +20,13 @@ import pytest
 # checkout without the extra.
 pytest.importorskip("mcp")
 
-from fastapi import FastAPI
 from starlette.testclient import TestClient
 
 from fast_domain.ai import registry
-from fast_domain.ai.api import ai_lifespan
-from fast_domain.ai.config import McpExternalAuthConfig
-from fast_domain.config import config
-from fast_domain.testing import create_test_user_with_role, mock_external_idp
+from fast_domain.testing import create_test_user_with_role
+from tests.fixtures.ai_http import build_app
 
-RESOURCE = "https://api.example.test/mcp"
 METADATA_URL = "https://api.example.test/.well-known/oauth-protected-resource/mcp"
-GUARD_LOGGER = "fast_domain.ai.api.auth_guard"
 
 MODERN_VERSION = "2026-07-28"
 LEGACY_VERSION = "2025-06-18"
@@ -66,36 +60,6 @@ def _not_a_dict(arguments):
 
 
 @pytest.fixture
-def ai_enabled():
-    original = config.ai.enable
-    original_registration = config.auth.allow_user_registration
-    config.ai.enable = True
-    config.auth.allow_user_registration = True
-    try:
-        yield
-    finally:
-        config.ai.enable = original
-        config.auth.allow_user_registration = original_registration
-
-
-@pytest.fixture
-def idp(monkeypatch):
-    return mock_external_idp(monkeypatch, audience=RESOURCE)
-
-
-@pytest.fixture
-def external_auth(monkeypatch, idp):
-    external_auth = McpExternalAuthConfig(
-        issuer=idp.issuer,
-        jwks_url=idp.jwks_url,
-        resource=RESOURCE,
-        allowed_subjects=[idp.subject],
-    )
-    monkeypatch.setattr(config.ai, "external_auth", external_auth)
-    return external_auth
-
-
-@pytest.fixture
 def tools(isolated_registry):
     for name, schema, handler in (
         ("echo_tool", _ECHO_SCHEMA, _echo),
@@ -110,20 +74,6 @@ def tools(isolated_registry):
                 handler=handler,
             )
         )
-
-
-@pytest.fixture
-def guard_log(caplog):
-    with caplog.at_level(logging.INFO, logger=GUARD_LOGGER):
-        yield caplog
-
-
-def _build_app() -> FastAPI:
-    from fast_domain.auth.api.routes import create_auth_router
-
-    app = FastAPI(lifespan=ai_lifespan)
-    app.include_router(create_auth_router())
-    return app
 
 
 @dataclass
@@ -177,7 +127,7 @@ class McpSession:
 @pytest.fixture(params=["admin", "external"])
 def mcp(request, ai_enabled, auth_client_factory, external_auth, idp, tools):
     """A session authorized with a fast-domain admin token or an external token."""
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         if request.param == "admin":
             auth = create_test_user_with_role(
@@ -470,7 +420,7 @@ def test_the_initialize_path_still_works(mcp):
 def test_an_anonymous_server_discover_is_answered_by_the_guard(
     ai_enabled, auth_client_factory, external_auth, tools
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         response = McpSession(client, None).modern("server/discover")
 

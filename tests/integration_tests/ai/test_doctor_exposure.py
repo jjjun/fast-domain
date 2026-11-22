@@ -26,39 +26,11 @@ from fast_domain.ai.api.protected_resource import public_paths
 from fast_domain.ai.config import McpExternalAuthConfig, McpMount
 from fast_domain.ai.ops.doctor import run_ai_doctor
 from fast_domain.config import config
-from fast_domain.testing import mock_external_idp
 
-RESOURCE = "https://api.example.test/mcp"
 BASE_URL = "https://api.example.test"
 LOCAL_URL = "http://127.0.0.1:8110"
 SHOP_PATH = "/shop/mcp"
 SHOP_RESOURCE = f"{BASE_URL}{SHOP_PATH}"
-
-
-@pytest.fixture
-def ai_enabled():
-    original = config.ai.enable
-    original_registration = config.auth.allow_user_registration
-    config.ai.enable = True
-    config.auth.allow_user_registration = True
-    try:
-        yield
-    finally:
-        config.ai.enable = original
-        config.auth.allow_user_registration = original_registration
-
-
-@pytest.fixture
-def external_auth(monkeypatch):
-    idp = mock_external_idp(monkeypatch, audience=RESOURCE)
-    external_auth = McpExternalAuthConfig(
-        issuer=idp.issuer,
-        jwks_url=idp.jwks_url,
-        resource=RESOURCE,
-        allowed_subjects=[idp.subject],
-    )
-    monkeypatch.setattr(config.ai, "external_auth", external_auth)
-    return external_auth
 
 
 @pytest.fixture

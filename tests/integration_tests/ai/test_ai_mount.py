@@ -22,31 +22,7 @@ from fast_domain.ai.api import ai_lifespan, register_ai_tools, setup_ai_feature
 from fast_domain.ai.api.auth_guard import AuthGuardASGIApp
 from fast_domain.config import config
 from fast_domain.testing import authenticated_request, create_test_user_with_role
-
-_INIT_BODY = {
-    "jsonrpc": "2.0",
-    "id": 1,
-    "method": "initialize",
-    "params": {
-        "protocolVersion": "2025-06-18",
-        "capabilities": {},
-        "clientInfo": {"name": "test", "version": "1.0"},
-    },
-}
-_MCP_HEADERS = {"Accept": "application/json, text/event-stream"}
-
-
-@pytest.fixture
-def ai_enabled():
-    original = config.ai.enable
-    original_registration = config.auth.allow_user_registration
-    config.ai.enable = True
-    config.auth.allow_user_registration = True
-    try:
-        yield
-    finally:
-        config.ai.enable = original
-        config.auth.allow_user_registration = original_registration
+from tests.fixtures.ai_http import INIT_BODY, MCP_HEADERS
 
 
 def _mount_paths(app: FastAPI) -> list[str]:
@@ -136,7 +112,7 @@ def test_mcp_mount_rejects_unauthenticated(ai_enabled, auth_client_factory):
     app = FastAPI(lifespan=ai_lifespan)
     client = auth_client_factory(app)
     with client:
-        response = client.post("/mcp", json=_INIT_BODY, headers=_MCP_HEADERS)
+        response = client.post("/mcp", json=INIT_BODY, headers=MCP_HEADERS)
     assert response.status_code == 401
 
 
@@ -169,8 +145,8 @@ def test_mcp_mount_rejects_invalid_token(ai_enabled, auth_client_factory):
     with client:
         response = client.post(
             "/mcp",
-            json=_INIT_BODY,
-            headers={**_MCP_HEADERS, "Authorization": "Bearer not-a-real-token"},
+            json=INIT_BODY,
+            headers={**MCP_HEADERS, "Authorization": "Bearer not-a-real-token"},
         )
     assert response.status_code == 401
 
@@ -187,7 +163,7 @@ def test_mcp_mount_forbids_non_admin_user(ai_enabled, auth_client_factory):
         )
         response = authenticated_request(
             client, "POST", "/mcp", user_auth["access_token"],
-            json=_INIT_BODY, headers=dict(_MCP_HEADERS),
+            json=INIT_BODY, headers=dict(MCP_HEADERS),
         )
     assert response.status_code == 403
 
@@ -204,7 +180,7 @@ def test_mcp_mount_allows_admin_user(ai_enabled, auth_client_factory):
         )
         response = authenticated_request(
             client, "POST", "/mcp", admin_auth["access_token"],
-            json=_INIT_BODY, headers=dict(_MCP_HEADERS),
+            json=INIT_BODY, headers=dict(MCP_HEADERS),
         )
     assert response.status_code == 200
     assert response.json()["result"]["serverInfo"]["name"] == "fast-domain-ai"

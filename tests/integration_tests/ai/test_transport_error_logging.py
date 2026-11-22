@@ -10,27 +10,12 @@ import pytest
 # The ai feature requires the optional `ai` extra (mcp).
 pytest.importorskip("mcp")
 
-from fastapi import FastAPI
+from fast_domain.ai.api import transport_log
+from fast_domain.testing import create_test_user_with_role
+from tests.fixtures.ai_http import GUARD_LOGGER_NAME, INIT_BODY, build_app
 
-from fast_domain.ai.api import ai_lifespan, transport_log
-from fast_domain.ai.config import McpExternalAuthConfig
-from fast_domain.config import config
-from fast_domain.testing import create_test_user_with_role, mock_external_idp
-
-RESOURCE = "https://api.example.test/mcp"
-LOGGER_NAME = "fast_domain.ai.api.auth_guard"
 LINE_PREFIX = "MCP transport answered"
 
-_INIT_BODY = {
-    "jsonrpc": "2.0",
-    "id": 1,
-    "method": "initialize",
-    "params": {
-        "protocolVersion": "2025-06-18",
-        "capabilities": {},
-        "clientInfo": {"name": "test", "version": "1.0"},
-    },
-}
 _INITIALIZED_BODY = {"jsonrpc": "2.0", "method": "notifications/initialized"}
 _TOOLS_LIST_BODY = {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}
 _ACCEPT = "application/json, text/event-stream"
@@ -55,51 +40,6 @@ _UNSUPPORTED_VERSION_ENVELOPE_HEADERS = {
 }
 
 
-@pytest.fixture
-def ai_enabled():
-    original = config.ai.enable
-    original_registration = config.auth.allow_user_registration
-    config.ai.enable = True
-    config.auth.allow_user_registration = True
-    try:
-        yield
-    finally:
-        config.ai.enable = original
-        config.auth.allow_user_registration = original_registration
-
-
-@pytest.fixture
-def idp(monkeypatch):
-    return mock_external_idp(monkeypatch, audience=RESOURCE)
-
-
-@pytest.fixture
-def external_auth(monkeypatch, idp):
-    external_auth = McpExternalAuthConfig(
-        issuer=idp.issuer,
-        jwks_url=idp.jwks_url,
-        resource=RESOURCE,
-        allowed_subjects=[idp.subject],
-    )
-    monkeypatch.setattr(config.ai, "external_auth", external_auth)
-    return external_auth
-
-
-@pytest.fixture
-def guard_log(caplog):
-    """Capture the guard logger at INFO."""
-    with caplog.at_level(logging.INFO, logger=LOGGER_NAME):
-        yield caplog
-
-
-def _build_app() -> FastAPI:
-    from fast_domain.auth.api.routes import create_auth_router
-
-    app = FastAPI(lifespan=ai_lifespan)
-    app.include_router(create_auth_router())
-    return app
-
-
 def _post(client, token, *, body=None, content=None, headers=None):
     """POST to the mount without following redirects.
 
@@ -118,7 +58,11 @@ def _post(client, token, *, body=None, content=None, headers=None):
 
 
 def _messages(log) -> list[str]:
-    return [record.getMessage() for record in log.records if record.name == LOGGER_NAME]
+    return [
+        record.getMessage()
+        for record in log.records
+        if record.name == GUARD_LOGGER_NAME
+    ]
 
 
 def _transport_lines(log) -> list[str]:
@@ -131,7 +75,7 @@ def _transport_lines(log) -> list[str]:
 def test_an_unsupported_protocol_version_is_named(
     ai_enabled, auth_client_factory, external_auth, idp, guard_log
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         response = _post(
             client,
@@ -153,7 +97,7 @@ def test_an_unsupported_protocol_version_is_named(
 def test_a_body_that_is_not_json_is_named(
     ai_enabled, auth_client_factory, external_auth, idp, guard_log
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         response = _post(client, idp.mint(), content=b"this is not json")
 
@@ -167,7 +111,7 @@ def test_a_message_that_fails_validation_is_logged_without_its_input_value(
     ai_enabled, auth_client_factory, external_auth, idp, guard_log
 ):
     body = {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": "marker-input"}
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         response = _post(client, idp.mint(), body=body)
 
@@ -187,10 +131,10 @@ def test_a_message_that_fails_validation_is_logged_without_its_input_value(
 def test_an_accept_header_the_transport_refuses_is_named(
     ai_enabled, auth_client_factory, external_auth, idp, guard_log
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         response = _post(
-            client, idp.mint(), body=_INIT_BODY, headers={"Accept": "text/plain"}
+            client, idp.mint(), body=INIT_BODY, headers={"Accept": "text/plain"}
         )
 
     assert response.status_code == 406
@@ -204,12 +148,12 @@ def test_a_content_type_the_security_check_refuses_is_named(
     ai_enabled, auth_client_factory, external_auth, idp, guard_log
 ):
     # The SDK's transport security answers a plain-text 400 before its own 415 check.
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         response = _post(
             client,
             idp.mint(),
-            content=json.dumps(_INIT_BODY).encode(),
+            content=json.dumps(INIT_BODY).encode(),
             headers={"Content-Type": "text/plain"},
         )
 
@@ -223,12 +167,12 @@ def test_a_content_type_the_security_check_refuses_is_named(
 def test_a_content_type_the_transport_refuses_is_named(
     ai_enabled, auth_client_factory, external_auth, idp, guard_log
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         response = _post(
             client,
             idp.mint(),
-            content=json.dumps(_INIT_BODY).encode(),
+            content=json.dumps(INIT_BODY).encode(),
             headers={"Content-Type": "application/json-patch+json"},
         )
 
@@ -242,7 +186,7 @@ def test_a_content_type_the_transport_refuses_is_named(
 def test_a_session_id_is_reported_as_present_and_its_value_is_not_logged(
     ai_enabled, auth_client_factory, external_auth, idp, guard_log
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         response = _post(
             client,
@@ -263,9 +207,9 @@ def test_a_session_id_is_reported_as_present_and_its_value_is_not_logged(
 def test_successful_requests_log_no_transport_line(
     ai_enabled, auth_client_factory, external_auth, idp, guard_log
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
-        initialize = _post(client, idp.mint(), body=_INIT_BODY)
+        initialize = _post(client, idp.mint(), body=INIT_BODY)
         initialized = _post(client, idp.mint(), body=_INITIALIZED_BODY)
         tools = _post(client, idp.mint(), body=_TOOLS_LIST_BODY)
 
@@ -279,7 +223,7 @@ def test_successful_requests_log_no_transport_line(
 def test_the_guards_own_401_logs_no_transport_line(
     ai_enabled, auth_client_factory, external_auth, guard_log
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         response = _post(client, None, body=_TOOLS_LIST_BODY, headers=_UNSUPPORTED_VERSION)
 
@@ -290,7 +234,7 @@ def test_the_guards_own_401_logs_no_transport_line(
 def test_the_guards_own_403_logs_only_its_rejection_line(
     ai_enabled, auth_client_factory, external_auth, idp, guard_log
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         response = _post(
             client,
@@ -313,7 +257,7 @@ def test_nothing_secret_is_logged(
     headers = {**_UNSUPPORTED_VERSION, "Cookie": "session=cookie-marker"}
     body = {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"k": "params-marker"}}
     bad_params = {**body, "params": "params-marker-text"}
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         client.cookies.clear()
         responses = [
@@ -337,7 +281,7 @@ def test_nothing_secret_is_logged(
 def test_a_transport_line_is_logged_at_info(
     ai_enabled, auth_client_factory, external_auth, idp, guard_log
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         _post(client, idp.mint(), body=_TOOLS_LIST_BODY, headers=_UNSUPPORTED_VERSION)
 
@@ -352,7 +296,7 @@ def test_a_transport_line_is_logged_at_info(
 def test_a_fast_domain_admin_token_logs_the_same_line(
     ai_enabled, auth_client_factory, external_auth, guard_log
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         admin_auth = create_test_user_with_role(
             client, email="mcp-transport-log@example.com", role="admin"
@@ -373,7 +317,7 @@ def test_a_fast_domain_admin_token_logs_the_same_line(
 def test_an_external_token_logs_the_same_line(
     ai_enabled, auth_client_factory, external_auth, idp, guard_log
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         response = _post(
             client, idp.mint(), body=_TOOLS_LIST_BODY, headers=_UNSUPPORTED_VERSION
@@ -388,7 +332,7 @@ def test_an_external_token_logs_the_same_line(
 def test_the_admin_path_logs_without_external_auth(
     ai_enabled, auth_client_factory, guard_log
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         admin_auth = create_test_user_with_role(
             client, email="mcp-transport-log-plain@example.com", role="admin"
@@ -410,7 +354,7 @@ def test_the_admin_path_logs_without_external_auth(
 def test_a_rejected_body_over_the_copy_limit_is_named_by_its_size(
     ai_enabled, auth_client_factory, external_auth, idp, guard_log
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         response = _post(client, idp.mint(), content=b"x" * 70000)
 
@@ -423,9 +367,9 @@ def test_a_rejected_body_over_the_copy_limit_is_named_by_its_size(
 def test_a_valid_request_over_the_copy_limit_is_still_read_in_full(
     ai_enabled, auth_client_factory, external_auth, idp, guard_log
 ):
-    body = json.loads(json.dumps(_INIT_BODY))
+    body = json.loads(json.dumps(INIT_BODY))
     body["params"]["clientInfo"]["name"] = "n" * 70000
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         response = _post(client, idp.mint(), body=body)
 
@@ -443,7 +387,7 @@ async def _pass_through(app, scope, receive, send, *, mount_name=None):
 
 def _refused_requests():
     """Requests the transport refuses: (name, body, content, headers)."""
-    init = json.dumps(_INIT_BODY).encode()
+    init = json.dumps(INIT_BODY).encode()
     return [
         ("version", _TOOLS_LIST_BODY, None, _UNSUPPORTED_VERSION),
         ("parse", None, b"this is not json", {}),
@@ -453,7 +397,7 @@ def _refused_requests():
             None,
             {},
         ),
-        ("accept", _INIT_BODY, None, {"Accept": "text/plain"}),
+        ("accept", INIT_BODY, None, {"Accept": "text/plain"}),
         ("content-type-security", None, init, {"Content-Type": "text/plain"}),
         ("content-type", None, init, {"Content-Type": "application/json-patch+json"}),
     ]
@@ -468,7 +412,7 @@ def test_the_response_is_the_one_the_transport_returns_without_the_helper(
             for _, body, content, headers in _refused_requests()
         ]
 
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         observed = run(client)
         monkeypatch.setattr(transport_log, "call_with_transport_log", _pass_through)

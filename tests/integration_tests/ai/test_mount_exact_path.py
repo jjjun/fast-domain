@@ -23,67 +23,17 @@ from starlette.websockets import WebSocketDisconnect
 from fast_domain.ai import registry
 from fast_domain.ai.api import ai_lifespan, setup_ai_feature
 from fast_domain.ai.api.auth_guard import AuthGuardASGIApp
-from fast_domain.ai.config import McpExternalAuthConfig
 from fast_domain.config import config
-from fast_domain.testing import create_test_user_with_role, mock_external_idp
+from fast_domain.testing import create_test_user_with_role
+from tests.fixtures.ai_http import INIT_BODY, MCP_HEADERS, build_app
 
-RESOURCE = "https://api.example.test/mcp"
 METADATA_URL = "https://api.example.test/.well-known/oauth-protected-resource/mcp"
 
-_INIT_BODY = {
-    "jsonrpc": "2.0",
-    "id": 1,
-    "method": "initialize",
-    "params": {
-        "protocolVersion": "2025-06-18",
-        "capabilities": {},
-        "clientInfo": {"name": "test", "version": "1.0"},
-    },
-}
 _LIST_TOOLS_BODY = {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}
-_MCP_HEADERS = {"Accept": "application/json, text/event-stream"}
 
 
-@pytest.fixture
-def ai_enabled():
-    original = config.ai.enable
-    original_registration = config.auth.allow_user_registration
-    config.ai.enable = True
-    config.auth.allow_user_registration = True
-    try:
-        yield
-    finally:
-        config.ai.enable = original
-        config.auth.allow_user_registration = original_registration
-
-
-@pytest.fixture
-def idp(monkeypatch):
-    return mock_external_idp(monkeypatch, audience=RESOURCE)
-
-
-@pytest.fixture
-def external_auth(monkeypatch, idp):
-    external_auth = McpExternalAuthConfig(
-        issuer=idp.issuer,
-        jwks_url=idp.jwks_url,
-        resource=RESOURCE,
-        allowed_subjects=[idp.subject],
-    )
-    monkeypatch.setattr(config.ai, "external_auth", external_auth)
-    return external_auth
-
-
-def _build_app() -> FastAPI:
-    from fast_domain.auth.api.routes import create_auth_router
-
-    app = FastAPI(lifespan=ai_lifespan)
-    app.include_router(create_auth_router())
-    return app
-
-
-def _post(client, path, body=_INIT_BODY, token=None):
-    headers = dict(_MCP_HEADERS)
+def _post(client, path, body=INIT_BODY, token=None):
+    headers = dict(MCP_HEADERS)
     if token is not None:
         headers["Authorization"] = f"Bearer {token}"
     return client.post(path, json=body, headers=headers, follow_redirects=False)
@@ -114,7 +64,7 @@ def _exact_routes(app: FastAPI, path: str) -> list:
 def test_anonymous_post_to_the_exact_path_is_a_401_without_a_redirect(
     ai_enabled, auth_client_factory
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         exact = _post(client, "/mcp")
         slashed = _post(client, "/mcp/")
@@ -132,7 +82,7 @@ def test_anonymous_post_to_the_exact_path_is_a_401_without_a_redirect(
 def test_anonymous_get_and_delete_on_the_exact_path_reach_the_guard(
     ai_enabled, auth_client_factory, method
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         exact = client.request(method, "/mcp", follow_redirects=False)
         slashed = client.request(method, "/mcp/", follow_redirects=False)
@@ -146,7 +96,7 @@ def test_anonymous_get_and_delete_on_the_exact_path_reach_the_guard(
 def test_admin_token_is_accepted_on_the_exact_path_and_the_slashed_path(
     ai_enabled, auth_client_factory
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         token = _admin_token(client)
         responses = [_post(client, path, token=token) for path in ("/mcp", "/mcp/")]
@@ -159,7 +109,7 @@ def test_admin_token_is_accepted_on_the_exact_path_and_the_slashed_path(
 def test_non_admin_token_is_forbidden_on_the_exact_path(
     ai_enabled, auth_client_factory
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         user_auth = create_test_user_with_role(
             client, email="mcp-exact-user@example.com", role="user"
@@ -180,7 +130,7 @@ def test_tools_list_through_the_exact_path_returns_the_registered_tools(
             handler=lambda arguments: {},
         )
     )
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         token = _admin_token(client)
         response = _post(client, "/mcp", body=_LIST_TOOLS_BODY, token=token)
@@ -198,7 +148,7 @@ def test_tools_list_through_the_exact_path_returns_the_registered_tools(
 def test_anonymous_post_to_the_exact_path_gets_the_challenge(
     ai_enabled, auth_client_factory, external_auth
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         exact = _post(client, "/mcp")
         slashed = _post(client, "/mcp/")
@@ -213,7 +163,7 @@ def test_anonymous_post_to_the_exact_path_gets_the_challenge(
 def test_external_token_is_accepted_on_the_exact_path(
     ai_enabled, auth_client_factory, external_auth, idp
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         exact = _post(client, "/mcp", token=idp.mint())
         slashed = _post(client, "/mcp/", token=idp.mint())
@@ -226,7 +176,7 @@ def test_external_token_is_accepted_on_the_exact_path(
 def test_admin_token_is_accepted_on_the_exact_path_with_external_auth_set(
     ai_enabled, auth_client_factory, external_auth, idp
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         response = _post(client, "/mcp", token=_admin_token(client))
 
@@ -238,7 +188,7 @@ def test_admin_token_is_accepted_on_the_exact_path_with_external_auth_set(
 
 
 def test_the_route_is_exact(ai_enabled, auth_client_factory):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         response = _post(client, "/mcpx")
 
@@ -250,7 +200,7 @@ def test_a_custom_mount_path_serves_its_exact_path_without_a_redirect(
     ai_enabled, auth_client_factory, monkeypatch
 ):
     monkeypatch.setattr(config.ai, "mount_path", "/internal/mcp")
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         exact = _post(client, "/internal/mcp")
         slashed = _post(client, "/internal/mcp/")
@@ -268,7 +218,7 @@ def test_a_mount_path_with_a_trailing_slash_behaves_like_the_bare_path(
     ai_enabled, auth_client_factory, monkeypatch
 ):
     monkeypatch.setattr(config.ai, "mount_path", "/mcp/")
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         anonymous = [_post(client, path) for path in ("/mcp", "/mcp/")]
         # Creating the user sets a login cookie, so it comes after the anonymous calls.

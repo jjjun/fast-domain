@@ -13,75 +13,20 @@ pytest.importorskip("mcp")
 from fastapi import FastAPI
 from starlette.routing import Mount
 
-from fast_domain.ai.api import ai_lifespan, setup_ai_feature
-from fast_domain.ai.config import McpExternalAuthConfig
+from fast_domain.ai.api import setup_ai_feature
 from fast_domain.config import config
-from fast_domain.testing import (
-    authenticated_request,
-    create_test_user_with_role,
-    mock_external_idp,
-)
+from fast_domain.testing import authenticated_request, create_test_user_with_role
+from tests.fixtures.ai_http import INIT_BODY, MCP_HEADERS, RESOURCE, build_app
 
-RESOURCE = "https://api.example.test/mcp"
 METADATA_PATH = "/.well-known/oauth-protected-resource/mcp"
 METADATA_URL = f"https://api.example.test{METADATA_PATH}"
 
-_INIT_BODY = {
-    "jsonrpc": "2.0",
-    "id": 1,
-    "method": "initialize",
-    "params": {
-        "protocolVersion": "2025-06-18",
-        "capabilities": {},
-        "clientInfo": {"name": "test", "version": "1.0"},
-    },
-}
-_MCP_HEADERS = {"Accept": "application/json, text/event-stream"}
-
-
-@pytest.fixture
-def ai_enabled():
-    original = config.ai.enable
-    original_registration = config.auth.allow_user_registration
-    config.ai.enable = True
-    config.auth.allow_user_registration = True
-    try:
-        yield
-    finally:
-        config.ai.enable = original
-        config.auth.allow_user_registration = original_registration
-
-
-@pytest.fixture
-def idp(monkeypatch):
-    return mock_external_idp(monkeypatch, audience=RESOURCE)
-
-
-@pytest.fixture
-def external_auth(monkeypatch, idp):
-    external_auth = McpExternalAuthConfig(
-        issuer=idp.issuer,
-        jwks_url=idp.jwks_url,
-        resource=RESOURCE,
-        allowed_subjects=[idp.subject],
-    )
-    monkeypatch.setattr(config.ai, "external_auth", external_auth)
-    return external_auth
-
-
-def _build_app() -> FastAPI:
-    from fast_domain.auth.api.routes import create_auth_router
-
-    app = FastAPI(lifespan=ai_lifespan)
-    app.include_router(create_auth_router())
-    return app
-
 
 def _post_mcp(client, token=None):
-    headers = dict(_MCP_HEADERS)
+    headers = dict(MCP_HEADERS)
     if token is not None:
         headers["Authorization"] = f"Bearer {token}"
-    return client.post("/mcp", json=_INIT_BODY, headers=headers)
+    return client.post("/mcp", json=INIT_BODY, headers=headers)
 
 
 def _mount_paths(app: FastAPI) -> list[str]:
@@ -98,7 +43,7 @@ def _route_paths(app: FastAPI) -> list[str]:
 def test_default_config_has_no_metadata_route_and_no_challenge(
     ai_enabled, auth_client_factory
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         metadata = client.get(METADATA_PATH)
         root_metadata = client.get("/.well-known/oauth-protected-resource")
@@ -116,7 +61,7 @@ def test_default_config_has_no_metadata_route_and_no_challenge(
 def test_default_config_rejects_a_token_that_looks_external(
     ai_enabled, auth_client_factory, idp
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         response = _post_mcp(client, idp.mint())
 
@@ -128,7 +73,7 @@ def test_default_config_rejects_a_token_that_looks_external(
 def test_external_auth_keeps_the_503_when_auth_is_disabled(
     ai_enabled, auth_client_factory, monkeypatch, external_auth
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         monkeypatch.setattr(config.auth, "enable", False)
         response = _post_mcp(client)
@@ -144,7 +89,7 @@ def test_external_auth_keeps_the_503_when_auth_is_disabled(
 def test_metadata_route_returns_the_protected_resource_document(
     ai_enabled, auth_client_factory, external_auth
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         response = client.get(METADATA_PATH)
 
@@ -163,7 +108,7 @@ def test_metadata_route_publishes_scopes(
 ):
     external_auth.required_scopes = ["mcp:read"]
     external_auth.scopes_supported = ["mcp:read", "offline_access"]
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         response = client.get(METADATA_PATH)
 
@@ -173,7 +118,7 @@ def test_metadata_route_publishes_scopes(
 def test_metadata_route_needs_no_authentication_and_only_serves_get(
     ai_enabled, auth_client_factory, external_auth
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         anonymous = client.get(METADATA_PATH)
         post = client.post(METADATA_PATH)
@@ -190,7 +135,7 @@ def test_metadata_route_follows_the_resource_path(
     ai_enabled, auth_client_factory, external_auth
 ):
     external_auth.resource = "https://api.example.test/tools/mcp"
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         moved = client.get("/.well-known/oauth-protected-resource/tools/mcp")
         original = client.get(METADATA_PATH)
@@ -261,7 +206,7 @@ def test_setup_rejects_an_issuer_equal_to_the_fast_domain_issuer(
 def test_anonymous_request_gets_a_challenge_pointing_at_the_metadata(
     ai_enabled, auth_client_factory, external_auth
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         response = _post_mcp(client)
 
@@ -275,7 +220,7 @@ def test_challenge_lists_the_required_scopes(
     ai_enabled, auth_client_factory, external_auth
 ):
     external_auth.required_scopes = ["mcp:read", "mcp:write"]
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         response = _post_mcp(client)
 
@@ -288,7 +233,7 @@ def test_challenge_lists_the_required_scopes(
 def test_unparseable_bearer_goes_to_the_fast_domain_path(
     ai_enabled, auth_client_factory, external_auth, idp, token
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         response = _post_mcp(client, token)
 
@@ -302,7 +247,7 @@ def test_unparseable_bearer_goes_to_the_fast_domain_path(
 def test_token_from_another_issuer_goes_to_the_fast_domain_path(
     ai_enabled, auth_client_factory, external_auth, idp
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         response = _post_mcp(client, idp.mint(iss="https://other.example.test/"))
 
@@ -314,14 +259,14 @@ def test_token_from_another_issuer_goes_to_the_fast_domain_path(
 def test_fast_domain_admin_token_is_still_accepted(
     ai_enabled, auth_client_factory, external_auth, idp
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         admin_auth = create_test_user_with_role(
             client, email="mcp-admin@example.com", role="admin"
         )
         response = authenticated_request(
             client, "POST", "/mcp", admin_auth["access_token"],
-            json=_INIT_BODY, headers=dict(_MCP_HEADERS),
+            json=INIT_BODY, headers=dict(MCP_HEADERS),
         )
 
     assert response.status_code == 200
@@ -332,14 +277,14 @@ def test_fast_domain_admin_token_is_still_accepted(
 def test_fast_domain_non_admin_token_is_forbidden_without_a_challenge(
     ai_enabled, auth_client_factory, external_auth
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         user_auth = create_test_user_with_role(
             client, email="mcp-user@example.com", role="user"
         )
         response = authenticated_request(
             client, "POST", "/mcp", user_auth["access_token"],
-            json=_INIT_BODY, headers=dict(_MCP_HEADERS),
+            json=INIT_BODY, headers=dict(MCP_HEADERS),
         )
 
     assert response.status_code == 403
@@ -352,7 +297,7 @@ def test_fast_domain_non_admin_token_is_forbidden_without_a_challenge(
 def test_valid_allowlisted_external_token_is_accepted(
     ai_enabled, auth_client_factory, external_auth, idp
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         response = _post_mcp(client, idp.mint())
 
@@ -365,7 +310,7 @@ def test_valid_token_with_the_required_scope_is_accepted(
     ai_enabled, auth_client_factory, external_auth, idp
 ):
     external_auth.required_scopes = ["mcp:read"]
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         response = _post_mcp(client, idp.mint(scope="openid mcp:read"))
 
@@ -375,7 +320,7 @@ def test_valid_token_with_the_required_scope_is_accepted(
 def test_subject_outside_the_allowlist_is_forbidden_without_a_challenge(
     ai_enabled, auth_client_factory, external_auth, idp
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         response = _post_mcp(client, idp.mint(sub="idp|someone-else"))
 
@@ -387,7 +332,7 @@ def test_subject_outside_the_allowlist_is_forbidden_without_a_challenge(
 def test_wrong_audience_is_an_invalid_token(
     ai_enabled, auth_client_factory, external_auth, idp
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         response = _post_mcp(client, idp.mint(aud="https://api.example.test/other"))
 
@@ -404,7 +349,7 @@ def test_forged_signature_is_an_invalid_token_and_never_tried_as_fast_domain(
     from cryptography.hazmat.primitives.asymmetric import rsa
 
     forged = idp.mint(key=rsa.generate_private_key(public_exponent=65537, key_size=2048))
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         response = _post_mcp(client, forged)
 
@@ -419,7 +364,7 @@ def test_expired_external_token_is_an_invalid_token(
 ):
     import time
 
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         response = _post_mcp(client, idp.mint(exp=int(time.time()) - 3600))
 
@@ -431,7 +376,7 @@ def test_missing_required_scope_is_forbidden_with_an_insufficient_scope_challeng
     ai_enabled, auth_client_factory, external_auth, idp
 ):
     external_auth.required_scopes = ["mcp:read"]
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         response = _post_mcp(client, idp.mint(scope="openid"))
 
@@ -447,7 +392,7 @@ def test_jwks_unavailable_is_a_503_without_a_challenge(
     ai_enabled, auth_client_factory, external_auth, idp
 ):
     idp.fetch_error = httpx.ConnectError("idp down")
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         response = _post_mcp(client, idp.mint())
 
@@ -460,7 +405,7 @@ def test_jwks_outage_answers_fast_with_one_fetch_per_cooldown(
     ai_enabled, auth_client_factory, external_auth, idp
 ):
     idp.fetch_error = httpx.ConnectError("idp down")
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         responses = [_post_mcp(client, idp.mint()) for _ in range(2)]
 
@@ -475,7 +420,7 @@ def test_error_bodies_never_echo_token_content(
     ai_enabled, auth_client_factory, external_auth, idp
 ):
     token = idp.mint(aud="https://api.example.test/other")
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         response = _post_mcp(client, token)
 
@@ -490,7 +435,7 @@ def test_error_bodies_never_echo_token_content(
 def test_external_token_is_rejected_by_rest_routes(
     ai_enabled, auth_client_factory, external_auth, idp
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         response = client.get(
             "/auth/me", headers={"Authorization": f"Bearer {idp.mint()}"}
@@ -502,7 +447,7 @@ def test_external_token_is_rejected_by_rest_routes(
 def test_external_token_is_accepted_when_fast_domain_bearer_is_disabled(
     ai_enabled, auth_client_factory, external_auth, idp, monkeypatch
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         admin_auth = create_test_user_with_role(
             client, email="mcp-bearer-off@example.com", role="admin"

@@ -10,31 +10,15 @@ import pytest
 pytest.importorskip("mcp")
 
 from cryptography.hazmat.primitives.asymmetric import rsa
-from fastapi import FastAPI
 
-from fast_domain.ai.api import ai_lifespan
-from fast_domain.ai.config import McpExternalAuthConfig
 from fast_domain.config import config
-from fast_domain.testing import mock_external_idp
+from tests.fixtures.ai_http import GUARD_LOGGER_NAME, INIT_BODY, MCP_HEADERS, build_app
 
-RESOURCE = "https://api.example.test/mcp"
-LOGGER_NAME = "fast_domain.ai.api.auth_guard"
 LONG_EXPIRED = 1_000_000_000
 FAR_FUTURE = 4_102_444_800
 
-_INIT_BODY = {
-    "jsonrpc": "2.0",
-    "id": 1,
-    "method": "initialize",
-    "params": {
-        "protocolVersion": "2025-06-18",
-        "capabilities": {},
-        "clientInfo": {"name": "test", "version": "1.0"},
-    },
-}
-_MCP_HEADERS = {"Accept": "application/json, text/event-stream"}
 
-
+# Unlike the shared fixture, this one leaves ``allow_user_registration`` alone.
 @pytest.fixture
 def ai_enabled():
     original = config.ai.enable
@@ -45,47 +29,19 @@ def ai_enabled():
         config.ai.enable = original
 
 
-@pytest.fixture
-def idp(monkeypatch):
-    return mock_external_idp(monkeypatch, audience=RESOURCE)
-
-
-@pytest.fixture
-def external_auth(monkeypatch, idp):
-    external_auth = McpExternalAuthConfig(
-        issuer=idp.issuer,
-        jwks_url=idp.jwks_url,
-        resource=RESOURCE,
-        allowed_subjects=[idp.subject],
-    )
-    monkeypatch.setattr(config.ai, "external_auth", external_auth)
-    return external_auth
-
-
-@pytest.fixture
-def guard_log(caplog):
-    """Capture the guard logger at INFO."""
-    with caplog.at_level(logging.INFO, logger=LOGGER_NAME):
-        yield caplog
-
-
-def _build_app() -> FastAPI:
-    from fast_domain.auth.api.routes import create_auth_router
-
-    app = FastAPI(lifespan=ai_lifespan)
-    app.include_router(create_auth_router())
-    return app
-
-
 def _post_mcp(client, token=None):
-    headers = dict(_MCP_HEADERS)
+    headers = dict(MCP_HEADERS)
     if token is not None:
         headers["Authorization"] = f"Bearer {token}"
-    return client.post("/mcp", json=_INIT_BODY, headers=headers)
+    return client.post("/mcp", json=INIT_BODY, headers=headers)
 
 
 def _messages(log) -> list[str]:
-    return [record.getMessage() for record in log.records if record.name == LOGGER_NAME]
+    return [
+        record.getMessage()
+        for record in log.records
+        if record.name == GUARD_LOGGER_NAME
+    ]
 
 
 def _rejected(log) -> list[str]:
@@ -129,7 +85,7 @@ def test_each_invalid_token_logs_its_detail_and_answers_as_before(
     ai_enabled, auth_client_factory, external_auth, idp, guard_log, detail, build
 ):
     token = build(idp)
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         response = _post_mcp(client, token)
 
@@ -153,7 +109,7 @@ def test_each_invalid_token_logs_its_detail_and_answers_as_before(
 def test_audience_rejection_logs_the_token_audience_and_the_resource(
     ai_enabled, auth_client_factory, external_auth, idp, guard_log
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         _post_mcp(client, idp.mint(aud="https://api.example.test/other"))
 
@@ -168,7 +124,7 @@ def test_forged_token_logs_signature_and_no_audience(
     ai_enabled, auth_client_factory, external_auth, idp, guard_log
 ):
     forged = idp.mint(key=_other_key(), aud="https://forged.example.test/odd")
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         _post_mcp(client, forged)
 
@@ -181,7 +137,7 @@ def test_forged_token_logs_signature_and_no_audience(
 def test_subject_not_allowed_logs_the_subject(
     ai_enabled, auth_client_factory, external_auth, idp, guard_log
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         response = _post_mcp(client, idp.mint(sub="idp|someone-else"))
 
@@ -196,7 +152,7 @@ def test_subject_not_allowed_logs_the_subject(
 def test_forged_token_does_not_log_its_subject(
     ai_enabled, auth_client_factory, external_auth, idp, guard_log
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         _post_mcp(client, idp.mint(key=_other_key(), sub="idp|forged-subject"))
 
@@ -206,7 +162,7 @@ def test_forged_token_does_not_log_its_subject(
 def test_long_audience_is_truncated(
     ai_enabled, auth_client_factory, external_auth, idp, guard_log
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         _post_mcp(client, idp.mint(aud="a" * 500))
 
@@ -220,7 +176,7 @@ def test_long_audience_is_truncated(
 def test_long_subject_is_truncated(
     ai_enabled, auth_client_factory, external_auth, idp, guard_log
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         _post_mcp(client, idp.mint(sub="s" * 500))
 
@@ -233,7 +189,7 @@ def test_long_subject_is_truncated(
 def test_a_newline_in_a_logged_value_is_escaped(
     ai_enabled, auth_client_factory, external_auth, idp, guard_log
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         _post_mcp(client, idp.mint(aud="line1\nline2\rline3"))
         _post_mcp(client, idp.mint(sub="idp|a\nb"))
@@ -254,7 +210,7 @@ def test_a_value_that_is_not_a_jwt_logs_one_hint(
     ai_enabled, auth_client_factory, external_auth, guard_log
 ):
     opaque = "opaque-access-token-value-0123456789"
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         response = _post_mcp(client, opaque)
 
@@ -269,7 +225,7 @@ def test_a_value_that_is_not_a_jwt_logs_one_hint(
 def test_a_token_with_another_issuer_logs_one_hint_without_the_issuer(
     ai_enabled, auth_client_factory, external_auth, idp, guard_log
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         response = _post_mcp(client, idp.mint(iss="https://secret-other.example.test/"))
 
@@ -282,7 +238,7 @@ def test_a_token_with_another_issuer_logs_one_hint_without_the_issuer(
 def test_an_anonymous_request_logs_no_bearer_hint(
     ai_enabled, auth_client_factory, external_auth, guard_log
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         response = _post_mcp(client)
 
@@ -293,7 +249,7 @@ def test_an_anonymous_request_logs_no_bearer_hint(
 def test_no_hint_without_external_auth(
     ai_enabled, auth_client_factory, guard_log
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         response = _post_mcp(client, "opaque-access-token-value")
 
@@ -304,7 +260,7 @@ def test_no_hint_without_external_auth(
 def test_an_accepted_token_logs_the_unchanged_acceptance_line(
     ai_enabled, auth_client_factory, external_auth, idp, guard_log
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         response = _post_mcp(client, idp.mint())
 
@@ -331,7 +287,7 @@ def test_no_record_contains_a_token_or_exception_text(
     ai_enabled, auth_client_factory, external_auth, idp, guard_log
 ):
     tokens = [build(idp) for build in REJECTED_TOKEN_BUILDERS]
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         for token in tokens:
             _post_mcp(client, token)
@@ -355,7 +311,7 @@ def test_nothing_is_logged_at_warning_or_above_for_rejected_requests(
     ai_enabled, auth_client_factory, external_auth, idp, guard_log
 ):
     tokens = [build(idp) for build in REJECTED_TOKEN_BUILDERS]
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         for token in tokens:
             _post_mcp(client, token)

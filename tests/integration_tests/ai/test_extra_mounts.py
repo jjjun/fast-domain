@@ -6,8 +6,6 @@ guard is the wall between them: the token audience and the subject allowlist.
 
 from __future__ import annotations
 
-import logging
-
 import pytest
 
 # The ai feature requires the optional `ai` extra (mcp). Skip the whole module
@@ -18,7 +16,7 @@ pytest.importorskip("mcp")
 from fastapi import FastAPI
 from starlette.routing import Mount
 
-from fast_domain.ai.api import ai_lifespan, setup_ai_feature
+from fast_domain.ai.api import setup_ai_feature
 from fast_domain.ai.config import McpExternalAuthConfig, McpMount
 from fast_domain.config import config
 from fast_domain.testing import (
@@ -26,6 +24,7 @@ from fast_domain.testing import (
     create_test_user_with_role,
     mock_external_idp,
 )
+from tests.fixtures.ai_http import GUARD_LOGGER_NAME, INIT_BODY, MCP_HEADERS, build_app
 from tests.fixtures.ai_mount_factories import LIFESPAN_EVENTS
 
 FACTORIES = "tests.fixtures.ai_mount_factories"
@@ -41,32 +40,6 @@ METADATA_A = "/.well-known/oauth-protected-resource" + PATH_A
 METADATA_B = "/.well-known/oauth-protected-resource" + PATH_B
 SUBJECT_A = "idp|operator-a"
 SUBJECT_B = "idp|operator-b"
-LOGGER_NAME = "fast_domain.ai.api.auth_guard"
-
-_INIT_BODY = {
-    "jsonrpc": "2.0",
-    "id": 1,
-    "method": "initialize",
-    "params": {
-        "protocolVersion": "2025-06-18",
-        "capabilities": {},
-        "clientInfo": {"name": "test", "version": "1.0"},
-    },
-}
-_MCP_HEADERS = {"Accept": "application/json, text/event-stream"}
-
-
-@pytest.fixture
-def ai_enabled():
-    original = config.ai.enable
-    original_registration = config.auth.allow_user_registration
-    config.ai.enable = True
-    config.auth.allow_user_registration = True
-    try:
-        yield
-    finally:
-        config.ai.enable = original
-        config.auth.allow_user_registration = original_registration
 
 
 @pytest.fixture(autouse=True)
@@ -119,22 +92,8 @@ def mcpserver_mounts(monkeypatch, ai_enabled, idp):
     return configured
 
 
-@pytest.fixture
-def guard_log(caplog):
-    with caplog.at_level(logging.INFO, logger=LOGGER_NAME):
-        yield caplog
-
-
-def _build_app() -> FastAPI:
-    from fast_domain.auth.api.routes import create_auth_router
-
-    app = FastAPI(lifespan=ai_lifespan)
-    app.include_router(create_auth_router())
-    return app
-
-
-def _post(client, path, token=None, *, body=_INIT_BODY, headers=None):
-    request_headers = dict(_MCP_HEADERS)
+def _post(client, path, token=None, *, body=INIT_BODY, headers=None):
+    request_headers = dict(MCP_HEADERS)
     if token is not None:
         request_headers["Authorization"] = f"Bearer {token}"
     request_headers.update(headers or {})
@@ -155,14 +114,18 @@ def _token_b(idp, **claims):
 
 
 def _messages(log) -> list[str]:
-    return [record.getMessage() for record in log.records if record.name == LOGGER_NAME]
+    return [
+        record.getMessage()
+        for record in log.records
+        if record.name == GUARD_LOGGER_NAME
+    ]
 
 
 # --- the wall between mounts ----------------------------------------------------
 
 
 def test_a_token_for_mount_a_is_rejected_at_mount_b(auth_client_factory, mounts, idp):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         at_a = _post(client, PATH_A, _token_a(idp))
         at_b = _post(client, PATH_B, _token_a(idp))
@@ -176,7 +139,7 @@ def test_a_token_for_mount_a_is_rejected_at_mount_b(auth_client_factory, mounts,
 
 
 def test_a_token_for_mount_b_is_rejected_at_mount_a(auth_client_factory, mounts, idp):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         at_b = _post(client, PATH_B, _token_b(idp))
         at_a = _post(client, PATH_A, _token_b(idp))
@@ -193,7 +156,7 @@ def test_a_subject_listed_only_for_mount_a_is_forbidden_at_mount_b(
 ):
     # The audience is mount B's, so only the allowlist can refuse it.
     token = idp.mint(aud=RESOURCE_B, sub=SUBJECT_A)
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         at_b = _post(client, PATH_B, token)
         at_a = _post(client, PATH_A, idp.mint(aud=RESOURCE_A, sub=SUBJECT_A))
@@ -210,7 +173,7 @@ def test_a_token_that_lists_both_resources_is_accepted_by_both_mounts(
     # ``aud`` may be a list; the wall is the allowlist then.
     mounts[1].external_auth.allowed_subjects = [SUBJECT_A, SUBJECT_B]
     token = idp.mint(aud=[RESOURCE_A, RESOURCE_B], sub=SUBJECT_A)
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         statuses = [_post(client, path, token).status_code for path in (PATH_A, PATH_B)]
 
@@ -222,7 +185,7 @@ def test_each_mount_runs_the_app_its_own_factory_built(
 ):
     mounts[0].params = {"shop": "takamine"}
     mounts[1].params = {"shop": "ginza"}
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         at_a = _post(client, PATH_A, _token_a(idp)).json()
         at_b = _post(client, PATH_B, _token_b(idp)).json()
@@ -235,7 +198,7 @@ def test_each_mount_runs_the_app_its_own_factory_built(
 
 
 def test_each_mount_publishes_its_own_metadata(auth_client_factory, mounts, idp):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         a = client.get(METADATA_A)
         b = client.get(METADATA_B)
@@ -264,7 +227,7 @@ def test_an_anonymous_request_gets_the_challenge_of_its_own_mount(
     auth_client_factory, mounts, path, metadata
 ):
     mounts[0].external_auth.required_scopes = ["mcp:a"]
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         response = _post(client, path)
 
@@ -279,7 +242,7 @@ def test_a_missing_required_scope_gets_the_challenge_of_its_own_mount(
     auth_client_factory, mounts, idp
 ):
     mounts[1].external_auth.required_scopes = ["mcp:b"]
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         response = _post(client, PATH_B, _token_b(idp, scope="openid"))
 
@@ -297,7 +260,7 @@ def test_a_missing_required_scope_gets_the_challenge_of_its_own_mount(
 def test_the_exact_path_and_the_slashed_path_are_served_without_a_redirect(
     auth_client_factory, mounts, idp, suffix
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         at_a = _post(client, PATH_A + suffix, _token_a(idp))
         at_b = _post(client, PATH_B + suffix, _token_b(idp))
@@ -311,7 +274,7 @@ def test_the_exact_path_and_the_slashed_path_are_served_without_a_redirect(
 def test_other_methods_on_the_exact_path_reach_the_guard(
     auth_client_factory, mounts, idp
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         anonymous_get = client.get(PATH_A, follow_redirects=False)
         anonymous_delete = client.delete(PATH_B, follow_redirects=False)
@@ -330,7 +293,7 @@ def test_other_methods_on_the_exact_path_reach_the_guard(
 def test_the_default_mount_still_works_next_to_the_extra_mounts(
     auth_client_factory, mounts
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         admin = create_test_user_with_role(
             client, email="default-mount-admin@example.com", role="admin"
@@ -340,8 +303,8 @@ def test_the_default_mount_still_works_next_to_the_extra_mounts(
             "POST",
             "/mcp",
             admin["access_token"],
-            json=_INIT_BODY,
-            headers=dict(_MCP_HEADERS),
+            json=INIT_BODY,
+            headers=dict(MCP_HEADERS),
         )
 
     assert response.status_code == 200
@@ -354,7 +317,7 @@ def test_the_default_mount_still_works_next_to_the_extra_mounts(
 def test_a_mount_that_accepts_admin_tokens_takes_an_admin_token(
     auth_client_factory, mounts
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         admin = create_test_user_with_role(
             client, email="mount-a-admin@example.com", role="admin"
@@ -364,8 +327,8 @@ def test_a_mount_that_accepts_admin_tokens_takes_an_admin_token(
             "POST",
             PATH_A,
             admin["access_token"],
-            json=_INIT_BODY,
-            headers=dict(_MCP_HEADERS),
+            json=INIT_BODY,
+            headers=dict(MCP_HEADERS),
         )
 
     assert response.status_code == 200
@@ -387,7 +350,7 @@ def test_a_mount_that_refuses_admin_tokens_answers_401_with_its_own_challenge(
         raise AssertionError("an admin token must not be resolved at this mount")
 
     monkeypatch.setattr("fast_domain.auth.streaming.resolve_stream_auth_user", resolve)
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         admin = create_test_user_with_role(
             client, email="mount-b-admin@example.com", role="admin"
@@ -397,8 +360,8 @@ def test_a_mount_that_refuses_admin_tokens_answers_401_with_its_own_challenge(
             "POST",
             PATH_B,
             admin["access_token"],
-            json=_INIT_BODY,
-            headers=dict(_MCP_HEADERS),
+            json=INIT_BODY,
+            headers=dict(MCP_HEADERS),
         )
         # The login response set a cookie too; only a bearer is sent here.
         by_cookie = _post(client, PATH_B)
@@ -420,7 +383,7 @@ def test_a_mount_without_external_auth_takes_admin_tokens_only(
 ):
     plain = McpMount(name="plain", path="/plain/mcp", app_factory=PROBE)
     monkeypatch.setattr(config.ai, "mounts", [plain])
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         anonymous = _post(client, "/plain/mcp")
         external = _post(client, "/plain/mcp", idp.mint())
@@ -432,8 +395,8 @@ def test_a_mount_without_external_auth_takes_admin_tokens_only(
             "POST",
             "/plain/mcp",
             admin["access_token"],
-            json=_INIT_BODY,
-            headers=dict(_MCP_HEADERS),
+            json=INIT_BODY,
+            headers=dict(MCP_HEADERS),
         )
         metadata = client.get("/.well-known/oauth-protected-resource/plain/mcp")
 
@@ -448,7 +411,7 @@ def test_a_mount_without_external_auth_takes_admin_tokens_only(
 def test_a_mount_that_refuses_admin_tokens_still_takes_its_external_token(
     auth_client_factory, mounts, idp
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         response = _post(client, PATH_B, _token_b(idp))
 
@@ -461,7 +424,7 @@ def test_a_mount_that_refuses_admin_tokens_still_takes_its_external_token(
 def test_the_mounted_app_reads_the_verified_issuer_and_subject(
     auth_client_factory, mounts, idp
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         at_a = _post(client, PATH_A, _token_a(idp)).json()
         at_b = _post(client, PATH_B, _token_b(idp)).json()
@@ -484,7 +447,7 @@ def test_the_principal_never_carries_over_to_the_next_request(
     auth_client_factory, mounts, idp
 ):
     mounts[0].external_auth.allowed_subjects = [SUBJECT_A, SUBJECT_B]
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         subjects = [
             _post(client, PATH_A, idp.mint(aud=RESOURCE_A, sub=subject)).json()[
@@ -512,7 +475,7 @@ def test_the_default_mount_sets_the_principal_too(
         allowed_subjects=[SUBJECT_A],
     )
     monkeypatch.setattr(config.ai, "external_auth", default)
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         external = _post(client, "/mcp", idp.mint(aud=ORIGIN + "/mcp", sub=SUBJECT_A))
         admin = create_test_user_with_role(
@@ -524,8 +487,8 @@ def test_the_default_mount_sets_the_principal_too(
             "POST",
             "/mcp",
             admin["access_token"],
-            json=_INIT_BODY,
-            headers=dict(_MCP_HEADERS),
+            json=INIT_BODY,
+            headers=dict(MCP_HEADERS),
         )
 
     assert external.json()["principal"] == {
@@ -544,7 +507,7 @@ def test_the_default_mount_sets_the_principal_too(
 def test_a_mount_built_by_the_factory_serves_the_instructions_of_its_server(
     auth_client_factory, mcpserver_mounts, idp
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         at_a = _post(client, PATH_A, _token_a(idp))
         at_b = _post(client, PATH_B, _token_b(idp))
@@ -558,7 +521,7 @@ def test_a_mount_built_by_the_factory_serves_the_instructions_of_its_server(
 def test_a_mount_built_by_the_factory_serves_the_resources_of_its_server(
     auth_client_factory, mcpserver_mounts, idp
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         listed = _rpc(client, PATH_A, _token_a(idp), "resources/list")
         read = _rpc(
@@ -573,7 +536,7 @@ def test_a_mount_built_by_the_factory_serves_the_resources_of_its_server(
 def test_a_tool_reads_the_principal_from_the_request_the_sdk_passes_to_it(
     auth_client_factory, mcpserver_mounts, idp
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         response = _rpc(
             client,
@@ -600,7 +563,7 @@ def test_the_sdk_default_transport_security_refuses_the_public_host(
     # Why the recipe passes ``transport_security``: ``streamable_http_app()``
     # defaults to host 127.0.0.1 and then allows loopback Host headers only.
     mcpserver_mounts[0].params["security"] = "sdk-default"
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         refused = _post(client, PATH_A, _token_a(idp))
         allowed = _post(client, PATH_B, _token_b(idp))
@@ -615,7 +578,7 @@ def test_the_sdk_default_transport_security_refuses_the_public_host(
 def test_the_lifespan_of_each_mount_runs_with_the_app(
     auth_client_factory, mounts, lifespan_events
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
 
     assert lifespan_events == []
     with client:
@@ -631,7 +594,7 @@ def test_the_lifespan_of_each_mount_runs_with_the_app(
 def test_the_lifespan_of_an_mcpserver_runs_with_the_app(
     auth_client_factory, mcpserver_mounts, lifespan_events
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         assert lifespan_events == [("enter", "a"), ("enter", "b")]
     assert lifespan_events[2:] == [("exit", "b"), ("exit", "a")]
@@ -640,7 +603,7 @@ def test_the_lifespan_of_an_mcpserver_runs_with_the_app(
 def test_a_mount_answers_503_after_its_lifespan_has_ended(
     auth_client_factory, mounts, idp
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
 
     with client:
         during = _post(client, PATH_A, _token_a(idp))
@@ -660,7 +623,7 @@ def test_a_second_start_of_the_app_builds_the_mounts_again(
     auth_client_factory, mcpserver_mounts, idp, lifespan_events
 ):
     # A session manager runs once; the factory therefore runs at every start.
-    app = _build_app()
+    app = build_app()
     client = auth_client_factory(app)
     with client:
         first = _post(client, PATH_A, _token_a(idp))
@@ -676,7 +639,7 @@ def test_a_failing_factory_fails_startup_before_any_lifespan_starts(
     auth_client_factory, mounts, lifespan_events
 ):
     mounts[1].app_factory = f"{FACTORIES}:create_failing_mount"
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
 
     with pytest.raises(RuntimeError, match=r"MCP mount 'b': .*create_failing_mount"):
         with client:
@@ -689,7 +652,7 @@ def test_a_lifespan_that_fails_to_start_leaves_the_mounts_started_before_it(
     auth_client_factory, mounts, lifespan_events, caplog
 ):
     mounts[1].app_factory = f"{FACTORIES}:create_mount_with_a_failing_lifespan"
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
 
     # The default session manager's task group wraps the error in a group.
     with pytest.raises(Exception):
@@ -706,7 +669,7 @@ def test_a_lifespan_that_fails_to_start_leaves_the_mounts_started_before_it(
 def test_the_log_lines_of_an_extra_mount_carry_its_name(
     auth_client_factory, mounts, idp, guard_log
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         _post(client, PATH_A, _token_a(idp))
         _post(client, PATH_B, _token_a(idp))
@@ -741,7 +704,7 @@ def test_the_log_lines_of_an_extra_mount_carry_its_name(
 def test_the_transport_log_line_of_an_extra_mount_carries_its_name(
     auth_client_factory, mcpserver_mounts, idp, guard_log
 ):
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         response = _post(
             client, PATH_A, _token_a(idp), headers={"Accept": "text/plain"}
@@ -759,7 +722,7 @@ def test_the_transport_log_line_of_an_extra_mount_carries_its_name_for_an_admin_
 ):
     # The guard hands the request to the transport log from two places (the
     # external token path and the admin token path); both must name the mount.
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         admin = create_test_user_with_role(
             client, email="mount-a-transport-admin@example.com", role="admin"
@@ -769,7 +732,7 @@ def test_the_transport_log_line_of_an_extra_mount_carries_its_name_for_an_admin_
             "POST",
             PATH_A,
             admin["access_token"],
-            json=_INIT_BODY,
+            json=INIT_BODY,
             headers={"Accept": "text/plain"},
             follow_redirects=False,
         )
@@ -791,7 +754,7 @@ def test_the_log_lines_of_the_default_mount_keep_their_text(
         allowed_subjects=[SUBJECT_A],
     )
     monkeypatch.setattr(config.ai, "external_auth", default)
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with client:
         _post(client, "/mcp", idp.mint(aud=ORIGIN + "/mcp", sub=SUBJECT_A))
         _post(client, "/mcp", idp.mint(aud=RESOURCE_A, sub=SUBJECT_A))
@@ -878,7 +841,7 @@ def test_setup_rejects_colliding_mounts_before_it_mounts_anything(mounts, idp):
 def test_startup_fails_for_colliding_resources(auth_client_factory, mounts):
     mounts[1].external_auth.resource = RESOURCE_A
 
-    client = auth_client_factory(_build_app())
+    client = auth_client_factory(build_app())
     with pytest.raises(RuntimeError, match="mount 'a' and mount 'b'"):
         with client:
             pytest.fail("startup must fail")
