@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 
+import jwt
 import pytest
 
 # The ai feature requires the optional `ai` extra (mcp).
@@ -232,7 +233,38 @@ def test_a_token_with_another_issuer_logs_one_hint_without_the_issuer(
     assert response.status_code == 401
     hints = [m for m in _messages(guard_log) if "another issuer" in m]
     assert len(hints) == 1
+    # The default mount names the setting; an extra mount says "of this mount".
+    assert "config.ai.external_auth.issuer" in hints[0]
     assert "secret-other.example.test" not in "\n".join(_messages(guard_log))
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        lambda idp: "opaque-access-token-value-0123456789",
+        lambda idp: idp.mint(iss="https://other.example.test/"),
+        lambda idp: idp.mint(exp=LONG_EXPIRED),
+    ],
+    ids=["not_jwt", "other_issuer", "external_issuer"],
+)
+def test_a_rejected_bearer_value_is_decoded_without_verification_once(
+    ai_enabled, auth_client_factory, external_auth, idp, guard_log, monkeypatch, build
+):
+    unverified_decodes = []
+    decode = jwt.decode
+
+    def counting_decode(token, *args, **kwargs):
+        if kwargs.get("options") == {"verify_signature": False}:
+            unverified_decodes.append(token)
+        return decode(token, *args, **kwargs)
+
+    monkeypatch.setattr(jwt, "decode", counting_decode)
+    client = auth_client_factory(build_app())
+    with client:
+        response = _post_mcp(client, build(idp))
+
+    assert response.status_code == 401
+    assert len(unverified_decodes) == 1
 
 
 def test_an_anonymous_request_logs_no_bearer_hint(

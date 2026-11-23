@@ -17,7 +17,8 @@ from fast_domain.ai.api.external_auth import (
     INVALID_TOKEN_DETAILS,
     InvalidExternalTokenError,
     SubjectNotAllowedError,
-    unrouted_bearer_kind,
+    UnverifiedBearer,
+    classify_bearer,
     verify_external_token,
 )
 from fast_domain.ai.config import McpExternalAuthConfig
@@ -197,17 +198,21 @@ def _unsigned_token(claims: dict) -> str:
 
 @pytest.mark.parametrize("token", ["opaque-token-value", "a.b.c", "", "x.y"])
 def test_a_value_that_is_not_a_jwt_is_classified(token):
-    assert unrouted_bearer_kind(token) == "not_jwt"
+    assert classify_bearer(token) == UnverifiedBearer(is_jwt=False, issuer=None)
 
 
-def test_a_jwt_with_a_string_issuer_is_classified_as_another_issuer(idp):
+def test_a_jwt_with_a_string_issuer_is_classified_with_that_issuer(idp):
     token = idp.mint(iss="https://other.example.test/")
 
-    assert unrouted_bearer_kind(token) == "other_issuer"
+    assert classify_bearer(token) == UnverifiedBearer(
+        is_jwt=True, issuer="https://other.example.test/"
+    )
 
 
 @pytest.mark.parametrize("iss", [None, ["https://idp.example.test/"], 7])
-def test_a_jwt_without_a_string_issuer_is_not_classified(iss):
+def test_a_jwt_without_a_string_issuer_is_classified_without_an_issuer(iss):
     claims = {"sub": "x"} if iss is None else {"sub": "x", "iss": iss}
 
-    assert unrouted_bearer_kind(_unsigned_token(claims)) is None
+    assert classify_bearer(_unsigned_token(claims)) == UnverifiedBearer(
+        is_jwt=True, issuer=None
+    )

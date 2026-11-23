@@ -99,35 +99,34 @@ class VerificationUnavailableError(ExternalAuthError):
     reason = "jwks_unavailable"
 
 
-def peek_issuer(token: str) -> str | None:
-    """Return the unverified ``iss`` claim of ``token`` or ``None``.
+@dataclass(frozen=True)
+class UnverifiedBearer:
+    """What the guard learns from a bearer value without verifying it.
 
-    The result only selects the verification path. Nothing derived from it is
-    trusted: an external token is verified in full by ``verify_external_token``.
+    ``is_jwt`` is false for a value that is not a parseable JWT (an opaque or
+    encrypted access token). ``issuer`` is the unverified ``iss`` when it is a
+    string, else ``None``. Nothing else of the token is kept.
+    """
+
+    is_jwt: bool
+    issuer: str | None
+
+
+def classify_bearer(token: str) -> UnverifiedBearer:
+    """Decode ``token`` once, without verifying it, and return its classification.
+
+    ``issuer`` only selects the verification path and picks the log line of a
+    rejected value. Nothing derived from it is trusted: an external token is
+    verified in full by ``verify_external_token``.
     """
     try:
         claims = jwt.decode(token, options={"verify_signature": False})
     except (jwt.PyJWTError, TypeError, ValueError):
-        return None
+        return UnverifiedBearer(is_jwt=False, issuer=None)
     issuer = claims.get("iss")
-    return issuer if isinstance(issuer, str) else None
-
-
-def unrouted_bearer_kind(token: str) -> str | None:
-    """Classify a bearer value that did not take the external path.
-
-    Returns ``"not_jwt"`` for a value that is not a parseable JWT (an opaque or
-    encrypted access token), ``"other_issuer"`` for a JWT whose unverified
-    ``iss`` is a string, and ``None`` otherwise. Only the category is returned:
-    no claim of the unverified token leaves this function.
-    """
-    try:
-        claims = jwt.decode(token, options={"verify_signature": False})
-    except (jwt.PyJWTError, TypeError, ValueError):
-        return "not_jwt"
-    if isinstance(claims.get("iss"), str):
-        return "other_issuer"
-    return None
+    return UnverifiedBearer(
+        is_jwt=True, issuer=issuer if isinstance(issuer, str) else None
+    )
 
 
 def _claim_failure_detail(exc: Exception) -> str:

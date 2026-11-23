@@ -22,8 +22,9 @@ from fast_domain.ai.api.external_auth import (
     InsufficientScopeError,
     InvalidExternalTokenError,
     SubjectNotAllowedError,
+    UnverifiedBearer,
     VerificationUnavailableError,
-    peek_issuer,
+    classify_bearer,
     verify_external_token,
 )
 from fast_domain.ai.api.protected_resource import (
@@ -360,23 +361,32 @@ async def test_no_required_scopes_skips_the_scope_check(idp, external_auth):
     assert principal.scopes == frozenset()
 
 
-# --- unverified issuer peek -------------------------------------------------
+# --- unverified bearer classification ---------------------------------------
 
 
-def test_peek_issuer_reads_the_unverified_issuer(idp):
-    assert peek_issuer(idp.mint()) == idp.issuer
+def test_classify_bearer_reads_the_unverified_issuer(idp):
+    assert classify_bearer(idp.mint()) == UnverifiedBearer(
+        is_jwt=True, issuer=idp.issuer
+    )
     # Selection only: an expired or wrongly signed token still reveals its iss.
-    assert peek_issuer(idp.mint(exp=int(time.time()) - 3600)) == idp.issuer
+    assert classify_bearer(idp.mint(exp=int(time.time()) - 3600)) == UnverifiedBearer(
+        is_jwt=True, issuer=idp.issuer
+    )
 
 
 @pytest.mark.parametrize("token", ["", "opaque-token", "a.b.c", "x" * 64])
-def test_peek_issuer_returns_none_for_non_jwt(token):
-    assert peek_issuer(token) is None
+def test_classify_bearer_marks_a_non_jwt(token):
+    assert classify_bearer(token) == UnverifiedBearer(is_jwt=False, issuer=None)
 
 
-def test_peek_issuer_ignores_a_non_string_issuer(idp):
-    assert peek_issuer(_unsigned_token({"iss": ["https://idp.example.test/"]})) is None
-    assert peek_issuer(idp.mint(iss=None)) is None
+def test_classify_bearer_ignores_a_non_string_issuer(idp):
+    expected = UnverifiedBearer(is_jwt=True, issuer=None)
+
+    assert (
+        classify_bearer(_unsigned_token({"iss": ["https://idp.example.test/"]}))
+        == expected
+    )
+    assert classify_bearer(idp.mint(iss=None)) == expected
 
 
 # --- config validation ------------------------------------------------------

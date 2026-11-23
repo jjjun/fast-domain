@@ -81,17 +81,20 @@ class AuthGuardASGIApp:
 
         request = Request(scope, receive=receive)
 
-        token = None
+        bearer = None
         if self.external_auth is not None:
             token = _bearer_token(request)
             if token is not None:
                 # Imported lazily: PyJWT is needed on the HTTP path only.
-                from fast_domain.ai.api.external_auth import peek_issuer
+                from fast_domain.ai.api.external_auth import classify_bearer
 
+                # The value is decoded once: ``bearer`` also tells the log
+                # line of a rejection below.
+                bearer = classify_bearer(token)
                 # The unverified ``iss`` only selects the path. A token that
                 # claims the external issuer is never tried as a fast-domain
                 # token, so its result here is final.
-                if peek_issuer(token) == self.external_auth.issuer:
+                if bearer.issuer == self.external_auth.issuer:
                     principal = await self._authorize_external(token, send)
                     if principal is not None:
                         _set_principal(scope, principal)
@@ -102,8 +105,8 @@ class AuthGuardASGIApp:
 
         if not self.accept_admin_tokens:
             # The constructor guarantees ``external_auth`` here.
-            if token is not None:
-                _log_unrouted_bearer(token, self.mount_name, admin_accepted=False)
+            if bearer is not None:
+                _log_unrouted_bearer(bearer, self.mount_name, admin_accepted=False)
             await _send_error(
                 send,
                 401,
@@ -122,8 +125,8 @@ class AuthGuardASGIApp:
             www_authenticate = None
             if exc.status_code == 401 and self.external_auth is not None:
                 www_authenticate = challenge(self.external_auth)
-                if token is not None:
-                    _log_unrouted_bearer(token, self.mount_name)
+                if bearer is not None:
+                    _log_unrouted_bearer(bearer, self.mount_name)
             await _send_error(
                 send, exc.status_code, str(exc.detail), www_authenticate
             )
@@ -249,24 +252,21 @@ def _log_rejection(
 
 
 def _log_unrouted_bearer(
-    token: str, mount_name: str | None = None, *, admin_accepted: bool = True
+    bearer, mount_name: str | None = None, *, admin_accepted: bool = True
 ) -> None:
     """Explain a rejected bearer value that never reached the external path.
 
-    Only a category is logged, never a claim of the unverified token.
+    ``bearer`` is the ``UnverifiedBearer`` of the value. Only a category is
+    logged, never a claim of the unverified token.
     """
-    # Imported lazily: PyJWT is needed on the HTTP path only.
-    from fast_domain.ai.api.external_auth import unrouted_bearer_kind
-
-    kind = unrouted_bearer_kind(token)
-    if kind == "not_jwt":
+    if not bearer.is_jwt:
         log_info(
             mount_name,
             "MCP bearer token rejected: it is not a JWT; an opaque or "
             "encrypted access token usually means the IdP did not apply the "
             "API audience",
         )
-    elif kind == "other_issuer" and mount_name is None:
+    elif bearer.issuer is not None and mount_name is None:
         log_info(
             mount_name,
             "MCP bearer token rejected: it has another issuer than "
@@ -274,7 +274,7 @@ def _log_unrouted_bearer(
             "token only; compare the issuer with the IdP discovery document "
             "(trailing slash)",
         )
-    elif kind == "other_issuer":
+    elif bearer.issuer is not None:
         outcome = (
             "it was tried as a fast-domain token only"
             if admin_accepted
