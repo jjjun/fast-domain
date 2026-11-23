@@ -77,6 +77,17 @@ class AuthGuardASGIApp:
             await _send_error(send, 503, "Authentication is unavailable")
             return
 
+        principal = await self._authenticate(scope, receive, send)
+        if principal is None:
+            return
+
+        _set_principal(scope, principal)
+        await transport_log.call_with_transport_log(
+            self.app, scope, receive, send, mount_name=self.mount_name
+        )
+
+    async def _authenticate(self, scope, receive, send) -> McpPrincipal | None:
+        """Decide who the caller is. Return ``None`` after sending the rejection."""
         from starlette.requests import Request
 
         request = Request(scope, receive=receive)
@@ -95,13 +106,7 @@ class AuthGuardASGIApp:
                 # claims the external issuer is never tried as a fast-domain
                 # token, so its result here is final.
                 if bearer.issuer == self.external_auth.issuer:
-                    principal = await self._authorize_external(token, send)
-                    if principal is not None:
-                        _set_principal(scope, principal)
-                        await transport_log.call_with_transport_log(
-                            self.app, scope, receive, send, mount_name=self.mount_name
-                        )
-                    return
+                    return await self._authorize_external(token, send)
 
         if not self.accept_admin_tokens:
             # The constructor guarantees ``external_auth`` here.
@@ -113,11 +118,20 @@ class AuthGuardASGIApp:
                 "Authentication required",
                 challenge(self.external_auth),
             )
-            return
+            return None
 
+        return await self._authorize_admin(request, bearer, send)
+
+    async def _authorize_admin(self, request, bearer, send) -> McpPrincipal | None:
+        """Resolve an admin token. Return ``None`` after sending the rejection.
+
+        ``bearer`` is the ``UnverifiedBearer`` of the value, or ``None`` when
+        the request has none or the mount has no ``external_auth``.
+        """
         from fastapi import HTTPException
 
         from fast_domain.auth.streaming import resolve_stream_auth_user
+        from fast_domain.config import config
 
         try:
             user = await resolve_stream_auth_user(request, required_role=REQUIRED_ROLE)
@@ -130,19 +144,13 @@ class AuthGuardASGIApp:
             await _send_error(
                 send, exc.status_code, str(exc.detail), www_authenticate
             )
-            return
+            return None
 
-        _set_principal(
-            scope,
-            McpPrincipal(
-                kind="admin",
-                issuer=config.auth.access_token_issuer,
-                subject=str(user.id),
-                mount=self._principal_mount(),
-            ),
-        )
-        await transport_log.call_with_transport_log(
-            self.app, scope, receive, send, mount_name=self.mount_name
+        return McpPrincipal(
+            kind="admin",
+            issuer=config.auth.access_token_issuer,
+            subject=str(user.id),
+            mount=self._principal_mount(),
         )
 
     def _principal_mount(self) -> str:
