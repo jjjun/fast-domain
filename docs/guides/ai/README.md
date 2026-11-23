@@ -79,7 +79,13 @@ fast_domain/ai/
 │   ├── protected_resource.py # RFC 9728 metadata route と WWW-Authenticate の組み立て
 │   └── transport_log.py # MCP transport が返した 4xx の理由をログに 1 行出す
 ├── ops/
-│   └── doctor.py        # `ai.doctor` の診断（読み取り専用）
+│   └── doctor/          # `ai.doctor` の診断（読み取り専用）
+│       ├── __init__.py  # `run_ai_doctor`（検査を順に実行）と HTTP client の組み立て
+│       ├── common.py    # 1 回の実行が検査する対象（`DoctorRun`）と共通 helper
+│       ├── configuration.py # 設定の検査（mount、external_auth、本番 opt-in、public paths）
+│       ├── idp.py       # IdP の検査（discovery document、JWKS）
+│       ├── server.py    # このサーバー（`--base-url`）の metadata route と challenge の検査
+│       └── exposure.py  # 公開範囲の検査（`--base-url`）
 ├── tasks/
 │   └── ai.py            # invoke タスク `ai.doctor`
 └── tools/
@@ -383,7 +389,11 @@ fast-domain の checkout で開発・テストする場合は、素の `uv sync`
 - transport の 4xx ログ: helper 単体は `tests/unit_tests/ai/test_transport_log.py`、mount 経由は
   `tests/integration_tests/ai/test_transport_error_logging.py`。
 - `ai.doctor`: 設定・IdP metadata・route の検査（HTTP は mock）は
-  `tests/unit_tests/ai/test_doctor.py`、公開範囲の検査を実 app に当てるのは
+  `tests/unit_tests/ai/test_doctor_*.py` を検査の部品ごとに分ける
+  （`run`: 全体の実行・出力・既定の client、`configuration`、`idp`、`server`、
+  `exposure_mocked`、`mounts`: `--mount`、`task`: invoke タスクと登録）。共通の test double と
+  builder は `tests/fixtures/ai_doctor.py`（`mcp` を module レベルで import しない）。
+  公開範囲の検査を実 app に当てるのは
   `tests/integration_tests/ai/test_doctor_exposure.py`。
 - 環境変数（`FAST_DOMAIN_AI_*`）: `tests/unit_tests/test_config_hook_ai_env.py`。
 - 下流の config hook の配線テストには `fast_domain.testing.mock_external_idp`
