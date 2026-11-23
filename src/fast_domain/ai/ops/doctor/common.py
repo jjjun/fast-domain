@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from fast_domain.ai.api.mounts import is_valid_mount_path
-from fast_domain.ai.api.protected_resource import metadata_path, public_paths
+from fast_domain.ai.api.protected_resource import metadata_path
 from fast_domain.ai.config import McpExternalAuthConfig, McpMount
 from fast_domain.auth.ops.doctor import Diagnostic
 
@@ -19,7 +19,7 @@ def mount_mcp_path(external_auth: McpExternalAuthConfig, mount: McpMount | None)
     """MCP path of a mount: its own ``path``, or the path of ``resource`` (default mount)."""
     if mount is not None and is_valid_mount_path(mount.path):
         return mount.path.rstrip("/")
-    return public_paths(external_auth)[0]
+    return external_auth.resource_path
 
 
 @dataclass
@@ -55,7 +55,7 @@ class DoctorRun:
         those of every other mount (the default mount included) whose ``resource``
         has the same origin: one forwarder in front of that origin serves them all.
         """
-        origin = url_origin(self.external_auth.resource)
+        origin = self.external_auth.resource_origin
         paths = [self.mcp_path, metadata_path(self.external_auth)]
         candidates = [(self.config.ai.external_auth, None)]
         candidates += [
@@ -71,7 +71,7 @@ class DoctorRun:
             if not isinstance(other_auth.resource, str):
                 continue
             try:
-                other_origin = url_origin(other_auth.resource)
+                other_origin = other_auth.resource_origin
             except ValueError:
                 continue
             other_path = mount_mcp_path(other_auth, other_mount)

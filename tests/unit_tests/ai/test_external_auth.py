@@ -607,6 +607,46 @@ def test_external_auth_problems_reports_the_auth_issuer_collision():
     ]
 
 
+@pytest.mark.parametrize(
+    ("resource", "path", "origin"),
+    [
+        ("https://api.example.test/mcp", "/mcp", "https://api.example.test"),
+        (
+            "https://api.example.test/tools/v1/mcp",
+            "/tools/v1/mcp",
+            "https://api.example.test",
+        ),
+        ("https://api.example.test/mcp/", "/mcp/", "https://api.example.test"),
+        (
+            "https://API.Example.TEST:8443/Tools/MCP",
+            "/Tools/MCP",
+            "https://api.example.test:8443",
+        ),
+        ("HTTPS://Api.Example.Test/mcp", "/mcp", "https://api.example.test"),
+        ("http://127.0.0.1:8110/mcp", "/mcp", "http://127.0.0.1:8110"),
+    ],
+)
+def test_resource_path_and_origin_are_read_from_the_resource(resource, path, origin):
+    cfg = _valid_config(resource=resource)
+
+    assert cfg.resource_path == path
+    assert cfg.resource_origin == origin
+
+
+def test_resource_path_and_origin_are_properties_not_fields():
+    cfg = _valid_config()
+
+    assert "resource_path" not in repr(cfg)
+    assert "resource_origin" not in repr(cfg)
+    assert cfg == _valid_config()
+    with pytest.raises(AttributeError):
+        cfg.resource_path = "/other"
+    with pytest.raises(AttributeError):
+        cfg.resource_origin = "https://other.example.test"
+    with pytest.raises(TypeError):
+        _valid_config(resource_path="/other")
+
+
 # --- protected resource metadata -------------------------------------------
 
 
@@ -617,6 +657,15 @@ def test_metadata_path_and_url_follow_the_resource_path():
     assert metadata_url(cfg) == (
         "https://api.example.test:8443"
         "/.well-known/oauth-protected-resource/tools/mcp"
+    )
+
+
+def test_metadata_url_keeps_the_case_of_the_configured_host():
+    cfg = _valid_config(resource="https://API.Example.TEST:8443/mcp")
+
+    assert cfg.resource_origin == "https://api.example.test:8443"
+    assert metadata_url(cfg) == (
+        "https://API.Example.TEST:8443/.well-known/oauth-protected-resource/mcp"
     )
 
 

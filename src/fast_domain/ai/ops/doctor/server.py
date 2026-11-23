@@ -127,7 +127,7 @@ def _check_challenge(run: DoctorRun, base: str, client: httpx.Client) -> None:
 
 
 def _check_base_url_origin(run: DoctorRun, base: str) -> None:
-    resource_origin = url_origin(run.external_auth.resource)
+    resource_origin = run.external_auth.resource_origin
     base_origin = url_origin(base)
     if base_origin == resource_origin:
         run.add("ok", "base-url origin", "--base-url has the origin of resource")

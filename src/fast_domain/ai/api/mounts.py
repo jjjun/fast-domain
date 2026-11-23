@@ -17,7 +17,6 @@ import inspect
 from contextlib import AsyncExitStack
 from importlib import import_module
 from typing import Any, NamedTuple
-from urllib.parse import urlsplit
 
 from fast_domain import get_fast_domain_logger
 from fast_domain.ai.api.auth_guard import AuthGuardASGIApp
@@ -84,7 +83,7 @@ def _resource_path(external_auth: McpExternalAuthConfig) -> str | None:
     if not isinstance(resource, str) or not resource:
         return None
     try:
-        return urlsplit(resource).path
+        return external_auth.resource_path
     except ValueError:
         return None
 

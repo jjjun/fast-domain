@@ -125,6 +125,17 @@ class McpExternalAuthConfig:
     algorithms: list[str] = field(default_factory=lambda: ["RS256"])
     jwks_cache_seconds: int = field(default=3600)
 
+    @property
+    def resource_path(self) -> str:
+        """Path component of ``resource``."""
+        return urlsplit(self.resource).path
+
+    @property
+    def resource_origin(self) -> str:
+        """``scheme://netloc`` of ``resource``, lower-cased."""
+        parts = urlsplit(self.resource)
+        return f"{parts.scheme}://{parts.netloc}".lower()
+
     def effective_scopes_supported(self) -> list[str]:
         """Scopes published in the metadata (``required_scopes`` by default)."""
         if self.scopes_supported is None:
@@ -155,7 +166,7 @@ class McpExternalAuthConfig:
             allow_http_loopback=allow_http_loopback,
         )
         problems += resource_problems
-        if not resource_problems and urlsplit(self.resource).path in ("", "/"):
+        if not resource_problems and self.resource_path in ("", "/"):
             problems.append(
                 "resource must include a path (for example https://host/mcp)"
             )

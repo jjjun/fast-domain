@@ -70,7 +70,7 @@ def check_exposure(
     local_base = local_url.rstrip("/")
 
     base_origin = url_origin(base)
-    resource_origin = url_origin(run.external_auth.resource)
+    resource_origin = run.external_auth.resource_origin
     if base_origin != resource_origin:
         run.add(
             "hint",

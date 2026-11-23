@@ -356,6 +356,23 @@ def test_a_mount_without_a_bundle_cannot_collide_on_resources():
     assert problems == []
 
 
+@pytest.mark.parametrize(
+    "resource",
+    [None, 5, "", ["https://api.example.test/a/mcp"], "https://[::1/a/mcp"],
+    ids=["none", "number", "empty", "list", "unsplittable"],
+)
+def test_a_resource_that_cannot_be_read_is_reported_instead_of_raising(resource):
+    problems = _problems(
+        _mount("alpha", "/a/mcp", external_auth=_bundle("/a/mcp", resource=resource)),
+        _mount("beta", "/b/mcp"),
+    )
+
+    assert problems == [
+        "mount 'alpha' external_auth: resource must be an absolute https URL "
+        "without a query or fragment"
+    ]
+
+
 # --- reporting ----------------------------------------------------------------
 
 

@@ -29,12 +29,12 @@ def metadata_path(external_auth: McpExternalAuthConfig) -> str:
     ``resource``. The root path is never served: it would be ambiguous once
     more than one mount exists.
     """
-    return f"{WELL_KNOWN_PREFIX}{urlsplit(external_auth.resource).path}"
+    return f"{WELL_KNOWN_PREFIX}{external_auth.resource_path}"
 
 
 def public_paths(external_auth: McpExternalAuthConfig) -> tuple[str, str]:
     """Paths a forwarder must pass: the MCP path and the metadata path."""
-    return urlsplit(external_auth.resource).path, metadata_path(external_auth)
+    return external_auth.resource_path, metadata_path(external_auth)
 
 
 def metadata_url(external_auth: McpExternalAuthConfig) -> str:
