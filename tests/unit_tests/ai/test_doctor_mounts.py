@@ -12,7 +12,7 @@ import pytest
 # The doctor imports the MCP HTTP wiring (the optional `ai` extra: mcp).
 pytest.importorskip("mcp")
 
-from fast_domain.ai.api.mounts import mount_problems
+from fast_domain.ai.api.mount_validation import mount_problems
 from fast_domain.ai.config import McpExternalAuthConfig, McpMount
 from fast_domain.ai.ops import doctor as doctor_module
 from fast_domain.ai.ops.doctor import configuration as configuration_module

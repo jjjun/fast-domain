@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from fast_domain.ai.api.mounts import is_valid_mount_path
+from fast_domain.ai.api.mount_validation import is_valid_mount_path
 from fast_domain.ai.api.protected_resource import metadata_path
 from fast_domain.ai.config import McpExternalAuthConfig, McpMount
 from fast_domain.auth.ops.doctor import Diagnostic

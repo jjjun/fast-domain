@@ -419,7 +419,7 @@ def test_optional_mount_variables_alone_never_create_a_bundle(monkeypatch, suffi
 
 def test_complete_mount_variables_pass_startup_validation(monkeypatch):
     pytest.importorskip("mcp")
-    from fast_domain.ai.api.mounts import validate_mounts
+    from fast_domain.ai.api.mount_validation import validate_mounts
 
     for token, store in (("SHOP_A", "shop-a"), ("SHOP_B", "shop-b")):
         monkeypatch.setenv(_mount_var(token, "ISSUER"), "https://tenant.example.auth0.com/")
@@ -442,7 +442,7 @@ def test_complete_mount_variables_pass_startup_validation(monkeypatch):
 
 def test_partial_mount_variables_fail_startup_validation(monkeypatch):
     pytest.importorskip("mcp")
-    from fast_domain.ai.api.mounts import validate_mounts
+    from fast_domain.ai.api.mount_validation import validate_mounts
 
     monkeypatch.setenv(_mount_var("SHOP_A", "ISSUER"), "https://tenant.example.auth0.com/")
     config = _mount_config(_mount("shop-a"))

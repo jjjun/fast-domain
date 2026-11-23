@@ -75,7 +75,8 @@ fast_domain/ai/
 │   ├── auth_guard.py    # mount に REST 同等の auth を適用する ASGI ガード（HTTP mount 専用）
 │   ├── external_auth.py # 外部 IdP の JWT access token 検証（PyJWT、HTTP 経路から遅延 import）
 │   ├── guard_log.py     # ガードと transport ログが共有するログ helper（logger 名は `fast_domain.ai.api.auth_guard`）
-│   ├── mounts.py        # 追加 mount の検証・factory の呼び出し（`config.ai.mounts`）と、既定 mount と共通の登録・起動
+│   ├── mount_validation.py # `config.ai.mounts` の検証（設定だけを見る純粋な関数。起動時の `validate_mounts` と `ai.doctor` の `mount_problems`）
+│   ├── mounts.py        # 追加 mount の factory の呼び出しと、既定 mount と共通の登録・起動
 │   ├── protected_resource.py # RFC 9728 metadata route と WWW-Authenticate の組み立て
 │   └── transport_log.py # MCP transport が返した 4xx の理由をログに 1 行出す
 ├── ops/
@@ -382,7 +383,8 @@ fast-domain の checkout で開発・テストする場合は、素の `uv sync`
 - 外部 token の検証: 設定の検証と token の検証は `tests/unit_tests/ai/test_external_auth.py`、
   拒否理由の分類（ログ専用）は `test_external_auth_details.py`。拒否ログの行は
   `tests/integration_tests/ai/test_external_auth_logging.py`。
-- 追加 mount（`config.ai.mounts`）: 検証・factory の読み込み・principal は
+- 追加 mount（`config.ai.mounts`）: 設定の検証は
+  `tests/unit_tests/ai/test_mount_validation.py`、factory の読み込み・principal は
   `tests/unit_tests/ai/test_mounts.py`。mount 間の壁、`accept_admin_tokens`、起動と停止（503）は
   `tests/integration_tests/ai/test_extra_mounts.py`（factory は
   `tests/fixtures/ai_mount_factories.py`）。
@@ -1154,7 +1156,7 @@ these requests, all anonymous (no `Authorization`, redirects not followed):
 | Check | Fails or warns when |
 | --- | --- |
 | `mount` | never fails, except for an unknown `--mount` name (FAIL, the only line of that run). HINT: with `--mount`, the first line, naming the mount and its path; without it, when `config.ai.mounts` is not empty, one line that names the extra mounts this run did not check and the `--mount NAME` option. Not printed without extra mounts |
-| `mount config` | printed when `config.ai.mounts` is not empty, once per run (not for an unknown `--mount` name), for every mount whatever the `--mount` choice. FAIL: one line per problem of `mount_problems()` (`fast_domain.ai.api.mounts`), the function startup uses, so a configuration the server would refuse is reported before the restart. OK: `config.ai.mounts` is valid |
+| `mount config` | printed when `config.ai.mounts` is not empty, once per run (not for an unknown `--mount` name), for every mount whatever the `--mount` choice. FAIL: one line per problem of `mount_problems()` (`fast_domain.ai.api.mount_validation`), the function startup uses, so a configuration the server would refuse is reported before the restart. OK: `config.ai.mounts` is valid |
 | `external_auth present` | FAIL: `config.ai.external_auth` is `None`. WARN (`--mount`): the extra mount has no `external_auth`, so it accepts fast-domain admin tokens only; the IdP and `--base-url` checks are skipped |
 | `external_auth config` | FAIL: one line per problem of `McpExternalAuthConfig.validate()` (or the value is not a `McpExternalAuthConfig`) |
 | `accept_admin_tokens` (`--mount`) | never fails; reports whether the chosen mount accepts fast-domain admin tokens next to external tokens (`McpMount.accept_admin_tokens`) |

@@ -13,9 +13,9 @@ Responsibilities (performed once at app startup via ``ai_lifespan``):
    ``config.ai.mount_path`` and serve the exact path through the same guard.
 4. When ``config.ai.external_auth`` is set, validate it, give it to the guard
    and publish the RFC 9728 protected resource metadata route.
-5. Validate ``config.ai.mounts`` and register each extra mount behind its own
-   guard (``api/mounts.py``). The mount's ``app_factory`` runs at startup, in
-   ``ai_lifespan``.
+5. Validate ``config.ai.mounts`` (``api/mount_validation.py``) and register each
+   extra mount behind its own guard (``api/mounts.py``). The mount's
+   ``app_factory`` runs at startup, in ``ai_lifespan``.
 
 The default mount is registered and started by the same functions as the extra
 mounts (``register_mount`` and ``start_mount`` in ``api/mounts.py``). Its app
@@ -31,6 +31,7 @@ from importlib import import_module
 from typing import Any, AsyncIterator
 
 from fast_domain import get_fast_domain_logger
+from fast_domain.ai.api.mount_validation import validate_mounts
 from fast_domain.ai.api.mounts import (
     build_extra_mounts,
     is_mount_registered,
@@ -38,7 +39,6 @@ from fast_domain.ai.api.mounts import (
     register_mount,
     start_extra_mounts,
     start_mount,
-    validate_mounts,
 )
 from fast_domain.ai.api.protected_resource import register_metadata_route
 from fast_domain.ai.config import McpExternalAuthConfig, external_auth_problems

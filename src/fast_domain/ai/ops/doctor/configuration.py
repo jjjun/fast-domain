@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from fast_domain.ai.api.guard_log import loggable
-from fast_domain.ai.api.mounts import mount_problems
+from fast_domain.ai.api.mount_validation import mount_problems
 from fast_domain.ai.config import (
     McpExternalAuthConfig,
     McpMount,
