@@ -57,8 +57,9 @@ class AiConfig:
 5. `mounts` の各 mount を自分のガードで mount する。その mount に `external_auth` が
    あれば、protected resource metadata の route も登録する
 6. 各 mount の `app_factory` を全て呼ぶ（失敗した時点で起動を失敗させる。まだ何も起動していない）
-7. MCP セッションマネージャ（streamable HTTP のタスクグループ）を起動し、続けて各 mount の
-   lifespan に入る（終了時は逆順に抜ける）
+7. 既定の mount の MCP セッションマネージャ（streamable HTTP のタスクグループ。起動ごとに
+   新しく作る）を起動し、続けて各 mount の lifespan に入る（終了時は逆順に抜け、既定の
+   mount が最後）。既定の mount も `mounts` の mount と同じ登録・起動の関数を通る
 
 ## アーキテクチャ
 
@@ -67,14 +68,14 @@ fast_domain/ai/
 ├── config.py            # AiConfig, McpExternalAuthConfig, McpMount
 ├── principal.py         # McpPrincipal（ガードがマウント先アプリへ渡す呼び出し元）
 ├── registry.py          # @mcp_tool デコレータ + モジュールレベルのレジストリ
-├── server.py            # transport 非依存の MCP server 構築 + streamable HTTP ASGI/session
+├── server.py            # transport 非依存の MCP server 構築 + 既定 mount の streamable HTTP ASGI app/lifespan の factory
 ├── stdio.py             # ローカル専用のスタンドアロン stdio runner
 ├── api/
-│   ├── __init__.py      # ツール登録 + mount + ai_lifespan のオーケストレーション
+│   ├── __init__.py      # ツール登録 + 既定 mount の登録 + ai_lifespan のオーケストレーション
 │   ├── auth_guard.py    # mount に REST 同等の auth を適用する ASGI ガード（HTTP mount 専用）
 │   ├── external_auth.py # 外部 IdP の JWT access token 検証（PyJWT、HTTP 経路から遅延 import）
 │   ├── guard_log.py     # ガードと transport ログが共有するログ helper（logger 名は `fast_domain.ai.api.auth_guard`）
-│   ├── mounts.py        # 追加 mount の検証・factory の呼び出し・登録（`config.ai.mounts`）
+│   ├── mounts.py        # 追加 mount の検証・factory の呼び出し（`config.ai.mounts`）と、既定 mount と共通の登録・起動
 │   ├── protected_resource.py # RFC 9728 metadata route と WWW-Authenticate の組み立て
 │   └── transport_log.py # MCP transport が返した 4xx の理由をログに 1 行出す
 ├── ops/
@@ -94,7 +95,10 @@ fast_domain/ai/
   stdio transport に同じ server を載せる。sync ハンドラはワーカースレッドへ退避し、
   ブロッキング DB 処理がイベントループを止めないようにする。`mcp` 2.x は引数の
   `inputSchema` 検証も、ハンドラ例外の error result 化も行わないため、どちらも
-  `server.py` が行う（[依存関係](#依存関係) 参照）。
+  `server.py` が行う（[依存関係](#依存関係) 参照）。既定の mount の app と lifespan は
+  `create_default_mount()` が返す（`mounts` の `app_factory` と同じ
+  `(asgi_app, lifespan)` の形。`StreamableHTTPSessionManager` は 1 度しか `run()` できないため、
+  起動ごとに新しいマネージャを作る）。`server.py` はプロセス全体のマネージャを持たない。
 - **api/auth_guard.py**: FastAPI の `Depends` は ASGI `Mount` には効かないため、
   **HTTP mount のみ** を ASGI ガードで保護。REST のタスク系エンドポイントと同じ
   `admin` ロールを要求し、同じ JWT strategy / user manager を再利用する。
@@ -418,8 +422,9 @@ Streamable HTTP transport are served.
 
 Both `<mount path>` and `<mount path>/` (for example `/mcp` and `/mcp/`) are
 served by the guard, for every HTTP method, with no redirect between them. A
-Starlette mount matches `<mount path>/...` only, so `mount_ai_app` also registers
-a route for the exact path next to the mount. Both share one guard instance, so
+Starlette mount matches `<mount path>/...` only, so the registration
+(`mount_ai_app`, through `register_guard` in `api/mounts.py`) also adds a route
+for the exact path next to the mount. Both share one guard instance, so
 they use the same `external_auth` bundle. The exact-path route is not in the
 OpenAPI schema, and a root mount (`mount_path = "/"`) adds no extra route. A
 WebSocket upgrade to the exact path is refused by the router; one to
@@ -814,15 +819,20 @@ def create_mount(mount: McpMount) -> tuple[ASGIApp, AsyncContextManager[Any]]: .
   manager's task group, a client, ...).
 - `ai_lifespan` calls the factories of all mounts before anything starts, so an
   import error, a call error or a wrong return shape fails startup with a
-  `RuntimeError` that names the mount and leaves nothing running. It then starts
-  the default session manager, enters the context managers in the order of
-  `config.ai.mounts` and leaves them in reverse order on shutdown
-  (`contextlib.AsyncExitStack`). A registered mount answers `503` while its
-  context manager is not running: after it is left, and until it is entered again
-  when the application starts a second time. Before the first startup the mount
-  has no route at all (`404`), because `ai_lifespan` is what calls
-  `setup_ai_feature`. If the application starts a second time, the factories run
-  again (a session manager can be `run()` only once).
+  `RuntimeError` that names the mount and leaves nothing running. It then enters
+  the lifespan of the default mount (a fresh session manager, built by
+  `server.create_default_mount`, the same pair a factory returns), then the
+  context managers in the order of `config.ai.mounts`, and leaves them in reverse
+  order on shutdown (`contextlib.AsyncExitStack`; the default mount last). The
+  default mount is registered and started by the same functions as the extra
+  mounts (`register_mount` and `start_mount` in `api/mounts.py`). A registered
+  mount answers `503` while its context manager is not running: after it is left,
+  and until it is entered again when the application starts a second time. The
+  slot that forwards to the app is kept on `app.state`, so two applications in
+  one process do not share it: stopping one leaves the other serving. Before the
+  first startup the mount has no route at all (`404`), because `ai_lifespan` is
+  what calls `setup_ai_feature`. If the application starts a second time, the
+  factories run again (a session manager can be `run()` only once).
 - The factory is a plain function, not a coroutine function. It runs at startup
   only; the setup of the application (`setup_ai_feature`) registers the guard
   without calling it.

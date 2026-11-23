@@ -17,9 +17,11 @@ Responsibilities (performed once at app startup via ``ai_lifespan``):
    guard (``api/mounts.py``). The mount's ``app_factory`` runs at startup, in
    ``ai_lifespan``.
 
-The session manager task group is owned by ``server.mcp_session_lifespan``,
-which this lifespan wraps. The lifespans of the extra mounts are entered after
-it and left in reverse order.
+The default mount is registered and started by the same functions as the extra
+mounts (``register_mount`` and ``start_mount`` in ``api/mounts.py``). Its app
+and lifespan come from ``server.create_default_mount``, which builds a fresh
+session manager at every start. The lifespans of the extra mounts are entered
+after the default mount's and left in reverse order.
 """
 
 from __future__ import annotations
@@ -28,20 +30,20 @@ import contextlib
 from importlib import import_module
 from typing import Any, AsyncIterator
 
-from starlette.routing import Mount
-
 from fast_domain import get_fast_domain_logger
-from fast_domain.ai.api.auth_guard import AuthGuardASGIApp
 from fast_domain.ai.api.mounts import (
     build_extra_mounts,
+    is_mount_registered,
     mount_extra_app,
-    register_guard,
+    register_mount,
     start_extra_mounts,
+    start_mount,
     validate_mounts,
 )
 from fast_domain.ai.api.protected_resource import register_metadata_route
 from fast_domain.ai.config import McpExternalAuthConfig, external_auth_problems
-from fast_domain.ai.server import handle_streamable_http, mcp_session_lifespan
+from fast_domain.ai.principal import DEFAULT_MOUNT_NAME
+from fast_domain.ai.server import create_default_mount
 from fast_domain.config import config
 
 logger = get_fast_domain_logger(__name__)
@@ -66,13 +68,6 @@ def register_ai_tools(cfg: Any) -> None:
             raise
 
 
-def _is_already_mounted(app: Any, mount_path: str) -> bool:
-    for route in app.router.routes:
-        if isinstance(route, Mount) and route.path == mount_path:
-            return True
-    return False
-
-
 def mount_ai_app(
     app: Any,
     cfg: Any,
@@ -88,13 +83,10 @@ def mount_ai_app(
     ``<path>`` would be answered with a ``307`` to ``<path>/``. The same guard is
     therefore also registered as a route for the exact path (every HTTP method).
     """
-    mount_path = cfg.ai.mount_path
-    # Starlette drops the trailing slash of a mount path; so do the checks below.
-    exact_path = mount_path.rstrip("/")
-    if _is_already_mounted(app, exact_path):
+    if is_mount_registered(app, DEFAULT_MOUNT_NAME):
         return
-    guard = AuthGuardASGIApp(handle_streamable_http, external_auth)
-    register_guard(app, mount_path, guard)
+    mount_path = cfg.ai.mount_path
+    register_mount(app, DEFAULT_MOUNT_NAME, mount_path, external_auth, mount_name=None)
     logger.info("Mounted MCP server at %s", mount_path)
 
 
@@ -128,14 +120,16 @@ async def ai_lifespan(app: Any) -> AsyncIterator[None]:
     """App lifespan for the ai feature.
 
     Setup, then run the factory of every extra mount (before anything starts, so
-    a failing factory is a plain ``RuntimeError``), then run the MCP session
-    manager and the lifespan of every extra mount. They are left in reverse
-    order on shutdown.
+    a failing factory is a plain ``RuntimeError``), then start the default mount
+    and every extra mount. They are left in reverse order on shutdown, the
+    default mount last. Every start builds a fresh session manager for the
+    default mount, so a second start of the same app works.
     """
     setup_ai_feature(app, config)
     built = build_extra_mounts(config)
     async with contextlib.AsyncExitStack() as stack:
-        await stack.enter_async_context(mcp_session_lifespan(app))
+        asgi_app, lifespan = create_default_mount()
+        await start_mount(app, DEFAULT_MOUNT_NAME, asgi_app, lifespan, stack)
         await start_extra_mounts(app, built, stack)
         yield
 

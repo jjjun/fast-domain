@@ -22,11 +22,16 @@ from fast_domain.ai.api import ai_lifespan, register_ai_tools, setup_ai_feature
 from fast_domain.ai.api.auth_guard import AuthGuardASGIApp
 from fast_domain.config import config
 from fast_domain.testing import authenticated_request, create_test_user_with_role
-from tests.fixtures.ai_http import INIT_BODY, MCP_HEADERS
+from tests.fixtures.ai_http import INIT_BODY, MCP_HEADERS, build_app
 
 
 def _mount_paths(app: FastAPI) -> list[str]:
     return [route.path for route in app.router.routes if isinstance(route, Mount)]
+
+
+def _initialize(client, idp):
+    headers = {**MCP_HEADERS, "Authorization": f"Bearer {idp.mint()}"}
+    return client.post("/mcp", json=INIT_BODY, headers=headers)
 
 
 def test_router_path_present_only_when_enabled():
@@ -184,3 +189,39 @@ def test_mcp_mount_allows_admin_user(ai_enabled, auth_client_factory):
         )
     assert response.status_code == 200
     assert response.json()["result"]["serverInfo"]["name"] == "fast-domain-ai"
+
+
+def test_two_apps_in_one_process_serve_their_own_default_mount(
+    ai_enabled, auth_client_factory, external_auth, idp
+):
+    first = auth_client_factory(build_app())
+    second = auth_client_factory(build_app())
+
+    with first:
+        with second:
+            while_both_run = [_initialize(first, idp), _initialize(second, idp)]
+        after_the_second_stopped = _initialize(first, idp)
+
+    assert [response.status_code for response in while_both_run] == [200, 200]
+    assert after_the_second_stopped.status_code == 200
+    assert (
+        after_the_second_stopped.json()["result"]["serverInfo"]["name"]
+        == "fast-domain-ai"
+    )
+
+
+def test_a_stopped_app_answers_503_while_another_app_still_runs(
+    ai_enabled, auth_client_factory, external_auth, idp
+):
+    first = auth_client_factory(build_app())
+    second = auth_client_factory(build_app())
+
+    with first:
+        with second:
+            pass
+        stopped = _initialize(second, idp)
+        running = _initialize(first, idp)
+
+    assert stopped.status_code == 503
+    assert stopped.content == b'{"detail":"MCP server is not running"}'
+    assert running.status_code == 200

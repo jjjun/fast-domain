@@ -16,7 +16,7 @@ from fast_domain.ai import McpPrincipal, get_mcp_principal
 from fast_domain.ai.api.auth_guard import AuthGuardASGIApp, _set_principal
 from fast_domain.ai.api.mounts import (
     BuiltMount,
-    ExtraMountApp,
+    MountSlot,
     build_mount_app,
     mount_problems,
     start_extra_mounts,
@@ -458,7 +458,7 @@ async def test_an_extra_mount_answers_503_until_its_app_is_set():
     async def send(message):
         sent.append(message)
 
-    entry = ExtraMountApp()
+    entry = MountSlot()
     await entry({"type": "http"}, None, send)
 
     assert sent[0]["status"] == 503
@@ -476,8 +476,8 @@ async def test_an_extra_mount_answers_503_until_its_app_is_set():
 
 async def test_a_mount_stops_serving_before_its_lifespan_is_left():
     # Otherwise a request could reach a server that is shutting down.
-    entry = ExtraMountApp()
-    app = SimpleNamespace(state=SimpleNamespace(ai_extra_mounts={"a": entry}))
+    entry = MountSlot()
+    app = SimpleNamespace(state=SimpleNamespace(ai_mounts={"a": entry}))
     seen = []
 
     async def asgi_app(scope, receive, send):

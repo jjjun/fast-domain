@@ -1,10 +1,14 @@
-"""Extra MCP mounts: validation, factory loading and registration.
+"""MCP mounts: validation, factory loading, registration and start.
 
 ``config.ai.mounts`` lists ``McpMount`` entries next to the default mount at
 ``config.ai.mount_path``. Each one is served behind its own ``AuthGuardASGIApp``
 with its own ``McpExternalAuthConfig``; the ASGI app behind the guard is built by
 the mount's ``app_factory``. ``setup_ai_feature`` validates and registers the
 mounts, and ``ai_lifespan`` runs the factories and enters their lifespans.
+
+The default mount shares the registration (``register_mount``) and the start
+(``start_mount``) with the extra mounts. Only its factory
+(``server.create_default_mount``) and the arguments of its guard differ.
 """
 
 from __future__ import annotations
@@ -34,14 +38,15 @@ logger = get_fast_domain_logger(__name__)
 DEFAULT_MOUNT_LABEL = "the default mount (config.ai.mount_path)"
 
 
-class ExtraMountApp:
-    """The ASGI app behind the guard of one extra mount.
+class MountSlot:
+    """The ASGI app behind the guard of one mount, the default mount included.
 
     ``setup_ai_feature`` registers the guard and ``ai_lifespan`` runs the factory
     after it. ``app`` is set while the mount's lifespan runs. A registered mount
     whose lifespan is not running (after shutdown, or before a second start)
-    answers ``503``, like the default mount without a session manager. Before
-    ``setup_ai_feature`` has run the mount has no route at all.
+    answers ``503``. Before ``setup_ai_feature`` has run the mount has no route
+    at all. The slot lives on ``app.state``, so two applications in one process
+    do not share it.
     """
 
     def __init__(self) -> None:
@@ -256,12 +261,13 @@ def validate_mounts(cfg: Any) -> None:
         raise RuntimeError("Invalid config.ai.mounts: " + "; ".join(problems) + ".")
 
 
-def _mount_entries(app: Any) -> dict[str, ExtraMountApp]:
+def _mount_entries(app: Any) -> dict[str, MountSlot]:
+    """The slots of ``app`` by mount name; the default mount is ``"default"``."""
     try:
-        return app.state.ai_extra_mounts
+        return app.state.ai_mounts
     except AttributeError:
-        entries: dict[str, ExtraMountApp] = {}
-        app.state.ai_extra_mounts = entries
+        entries: dict[str, MountSlot] = {}
+        app.state.ai_mounts = entries
         return entries
 
 
@@ -273,7 +279,40 @@ def register_guard(app: Any, path: str, guard: Any) -> None:
         app.add_route(exact_path, guard, include_in_schema=False)
 
 
-def mount_extra_app(app: Any, mount: McpMount) -> ExtraMountApp:
+def is_mount_registered(app: Any, name: str) -> bool:
+    """Whether the mount called ``name`` is already registered on ``app``."""
+    return name in _mount_entries(app)
+
+
+def register_mount(
+    app: Any,
+    name: str,
+    path: str,
+    external_auth: McpExternalAuthConfig | None,
+    *,
+    mount_name: str | None,
+    accept_admin_tokens: bool = True,
+) -> MountSlot:
+    """Register a guard in front of a new slot at ``path`` and store the slot.
+
+    ``name`` is the key of the slot (``"default"`` for the default mount).
+    ``mount_name`` is the name the guard puts in its log lines and in the
+    principal; it is ``None`` for the default mount. The caller checks
+    ``is_mount_registered`` first.
+    """
+    slot = MountSlot()
+    guard = AuthGuardASGIApp(
+        slot,
+        external_auth,
+        mount_name=mount_name,
+        accept_admin_tokens=accept_admin_tokens,
+    )
+    register_guard(app, path, guard)
+    _mount_entries(app)[name] = slot
+    return slot
+
+
+def mount_extra_app(app: Any, mount: McpMount) -> MountSlot:
     """Register the guarded mount of ``mount`` on ``app`` (idempotent per name).
 
     Like the default mount, the guard is registered as a Starlette mount
@@ -281,23 +320,20 @@ def mount_extra_app(app: Any, mount: McpMount) -> ExtraMountApp:
     ``<path>`` is answered by the guard instead of a redirect. The protected
     resource metadata route is added when the mount has ``external_auth``.
     """
-    entries = _mount_entries(app)
-    entry = entries.get(mount.name)
+    entry = _mount_entries(app).get(mount.name)
     if entry is not None:
         return entry
-    entry = ExtraMountApp()
-    exact_path = mount.path.rstrip("/")
-    guard = AuthGuardASGIApp(
-        entry,
+    entry = register_mount(
+        app,
+        mount.name,
+        mount.path,
         mount.external_auth,
         mount_name=mount.name,
         accept_admin_tokens=mount.accept_admin_tokens,
     )
-    register_guard(app, mount.path, guard)
     if mount.external_auth is not None:
         register_metadata_route(app, mount.external_auth)
-    entries[mount.name] = entry
-    logger.info("Mounted MCP server %r at %s", mount.name, exact_path)
+    logger.info("Mounted MCP server %r at %s", mount.name, mount.path.rstrip("/"))
     return entry
 
 
@@ -362,7 +398,7 @@ def build_mount_app(mount: McpMount) -> tuple[Any, Any]:
     return result[0], result[1]
 
 
-def _stop(entry: ExtraMountApp) -> None:
+def _stop(entry: MountSlot) -> None:
     entry.app = None
 
 
@@ -384,23 +420,30 @@ def build_extra_mounts(cfg: Any) -> list[BuiltMount]:
     return [BuiltMount(mount, *build_mount_app(mount)) for mount in cfg.ai.mounts]
 
 
+async def start_mount(
+    app: Any, name: str, asgi_app: Any, lifespan: Any, stack: AsyncExitStack
+) -> None:
+    """Enter ``lifespan`` on ``stack`` and make the mount called ``name`` serve.
+
+    The mount is registered by now (``setup_ai_feature``): it answers ``503``
+    until its lifespan has started here and again once it is left. The mount
+    stops serving before its lifespan is left, which happens in reverse order
+    when ``stack`` closes.
+    """
+    entry = _mount_entries(app)[name]
+    await stack.enter_async_context(lifespan)
+    stack.callback(_stop, entry)
+    entry.app = asgi_app
+
+
 async def start_extra_mounts(
     app: Any, built: list[BuiltMount], stack: AsyncExitStack
 ) -> None:
-    """Enter the lifespan of each built mount on ``stack`` and start serving.
-
-    The lifespans are left in reverse order when ``stack`` closes. The mounts
-    are registered by now (``setup_ai_feature``): each answers ``503`` until its
-    lifespan has started here and again once it is left.
-    """
-    entries = _mount_entries(app)
+    """Start each built extra mount on ``stack``, in order."""
     for mount, asgi_app, lifespan in built:
-        entry = entries[mount.name]
         try:
-            await stack.enter_async_context(lifespan)
+            await start_mount(app, mount.name, asgi_app, lifespan, stack)
         except Exception:
             logger.exception("The lifespan of MCP mount %r failed to start", mount.name)
             raise
-        stack.callback(_stop, entry)
-        entry.app = asgi_app
         logger.info("Started MCP mount %r", mount.name)

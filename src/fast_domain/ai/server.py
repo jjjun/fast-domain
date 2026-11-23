@@ -1,9 +1,11 @@
-"""MCP server construction and streamable HTTP ASGI app for the ai feature.
+"""MCP server construction and the streamable HTTP app of the default mount.
 
 Only this module and ``stdio.py`` (the SDK's stdio transport) depend on the
 ``mcp`` library. It bridges the library-agnostic tool registry (``registry.py``)
-to a low-level MCP ``Server`` and exposes it as an in-process streamable HTTP
-ASGI app that can be mounted on the FastAPI application.
+to a low-level MCP ``Server`` and builds the in-process streamable HTTP ASGI app
+and lifespan of the default mount (``create_default_mount``). The mount is
+registered and started like an extra mount by ``fast_domain.ai.api.mounts``;
+this module keeps no state between application starts.
 """
 
 from __future__ import annotations
@@ -13,7 +15,7 @@ import datetime as _dt
 import inspect
 import json
 from decimal import Decimal
-from typing import Any, AsyncIterator
+from typing import Any
 
 import anyio
 import jsonschema
@@ -47,12 +49,6 @@ def _json_default(obj: Any) -> Any:
 def _to_json_safe(result: Any) -> Any:
     """Round-trip a tool result so it contains only JSON-native types."""
     return json.loads(json.dumps(result, default=_json_default))
-
-# The active session manager for the currently running app. It is created and
-# torn down by ``mcp_session_lifespan`` because a StreamableHTTPSessionManager
-# instance can only be ``run()`` once; a fresh app (e.g. each integration test)
-# therefore gets a fresh manager.
-_active_manager: StreamableHTTPSessionManager | None = None
 
 
 def _error_result(message: str) -> mcp_types.CallToolResult:
@@ -145,13 +141,15 @@ def _create_session_manager() -> StreamableHTTPSessionManager:
     )
 
 
-async def handle_streamable_http(scope, receive, send) -> None:
-    """ASGI entry point delegating to the active MCP session manager."""
-    manager = _active_manager
-    if manager is None:
-        await send_unavailable(send)
-        return
-    await manager.handle_request(scope, receive, send)
+def create_default_mount() -> tuple[Any, contextlib.AbstractAsyncContextManager[None]]:
+    """Build the ASGI app and the lifespan of the default MCP mount.
+
+    The pair has the shape that the ``app_factory`` of an extra mount returns.
+    A StreamableHTTPSessionManager can only be ``run()`` once, so every
+    application start calls this again and gets a fresh manager.
+    """
+    manager = _create_session_manager()
+    return manager.handle_request, manager.run()
 
 
 async def send_unavailable(send) -> None:
@@ -167,22 +165,3 @@ async def send_unavailable(send) -> None:
         }
     )
     await send({"type": "http.response.body", "body": body})
-
-
-@contextlib.asynccontextmanager
-async def mcp_session_lifespan(app: Any = None) -> AsyncIterator[None]:
-    """Lifespan that owns the MCP session manager task group.
-
-    Entered by ``ai_lifespan`` (``fast_domain.ai.api``), which
-    ``load_lifecycle_hooks`` registers when ``config.ai.enable`` is true. Creates
-    a fresh session manager, runs its task group for the app's lifetime, and
-    tears it down on shutdown.
-    """
-    global _active_manager
-    manager = _create_session_manager()
-    _active_manager = manager
-    try:
-        async with manager.run():
-            yield
-    finally:
-        _active_manager = None

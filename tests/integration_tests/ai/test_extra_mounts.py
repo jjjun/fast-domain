@@ -464,10 +464,11 @@ def test_the_default_mount_sets_the_principal_too(
 ):
     from tests.fixtures.ai_mount_factories import create_probe_mount
 
-    probe, _ = create_probe_mount(
-        McpMount(name="default-probe", path="/", app_factory=PROBE)
+    probe_mount = McpMount(name="default-probe", path="/", app_factory=PROBE)
+    monkeypatch.setattr(
+        "fast_domain.ai.api.create_default_mount",
+        lambda: create_probe_mount(probe_mount),
     )
-    monkeypatch.setattr("fast_domain.ai.api.handle_streamable_http", probe)
     default = McpExternalAuthConfig(
         issuer=idp.issuer,
         jwks_url=idp.jwks_url,
@@ -499,6 +500,51 @@ def test_the_default_mount_sets_the_principal_too(
     }
     assert by_admin.json()["principal"]["kind"] == "admin"
     assert by_admin.json()["principal"]["mount"] == "default"
+
+
+def test_the_default_mount_starts_first_stops_last_and_starts_again(
+    auth_client_factory, mounts, idp, monkeypatch, lifespan_events
+):
+    from tests.fixtures.ai_mount_factories import create_probe_mount
+
+    probe_mount = McpMount(name="default-probe", path="/", app_factory=PROBE)
+    monkeypatch.setattr(
+        "fast_domain.ai.api.create_default_mount",
+        lambda: create_probe_mount(probe_mount),
+    )
+    default = McpExternalAuthConfig(
+        issuer=idp.issuer,
+        jwks_url=idp.jwks_url,
+        resource=ORIGIN + "/mcp",
+        allowed_subjects=[SUBJECT_A],
+    )
+    monkeypatch.setattr(config.ai, "external_auth", default)
+    token = idp.mint(aud=ORIGIN + "/mcp", sub=SUBJECT_A)
+    client = auth_client_factory(build_app())
+
+    with client:
+        first = _post(client, "/mcp", token)
+    stopped = _post(client, "/mcp", token)
+    with client:
+        second = _post(client, "/mcp", token)
+
+    # The default factory runs at every start: its lifespan is entered before
+    # the extra mounts and left after them.
+    one_start = [
+        ("enter", "default-probe"),
+        ("enter", "a"),
+        ("enter", "b"),
+        ("exit", "b"),
+        ("exit", "a"),
+        ("exit", "default-probe"),
+    ]
+    assert lifespan_events == one_start * 2
+    assert [first.status_code, stopped.status_code, second.status_code] == [
+        200,
+        503,
+        200,
+    ]
+    assert stopped.content == b'{"detail":"MCP server is not running"}'
 
 
 # --- a server built with MCPServer ----------------------------------------------
