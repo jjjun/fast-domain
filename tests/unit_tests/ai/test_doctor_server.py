@@ -106,6 +106,24 @@ def test_the_slash_redirect_of_the_mount_is_followed_once():
     ]
 
 
+def test_a_permanent_slash_redirect_is_followed_like_a_temporary_one():
+    probe = healthy_server()
+    probe.add("POST", MCP_URL, status=308, headers={"location": f"{MCP_URL}/"})
+    probe.add(
+        "POST", f"{MCP_URL}/", status=401, headers={"www-authenticate": CHALLENGE}
+    )
+
+    item = one(full_run(probe=probe), "challenge")
+
+    assert item.level == "warn"
+    assert "redirected" in item.message
+    assert probe.seen_checks() == [
+        ("GET", METADATA_URL),
+        ("POST", MCP_URL),
+        ("POST", f"{MCP_URL}/"),
+    ]
+
+
 @pytest.mark.parametrize(
     "location",
     [
@@ -171,6 +189,16 @@ def test_an_invalid_base_url_fails_without_probing(base_url):
     assert one(diagnostics, "base-url").level == "fail"
     assert probe.requests == []
     assert named(diagnostics, "metadata route") == []
+
+
+def test_an_empty_base_url_is_treated_like_no_base_url():
+    probe = World()
+
+    diagnostics = run(make_config(), healthy_idp(), probe=probe, base_url="")
+
+    assert probe.requests == []
+    assert named(diagnostics, "base-url") == []
+    assert diagnostics == run(make_config(), healthy_idp())
 
 
 def test_base_url_checks_are_skipped_with_the_idp_checks_when_the_config_is_invalid():
