@@ -272,6 +272,9 @@ class AiConfig:
     external_auth: McpExternalAuthConfig | None = field(default=None)
     allow_in_production: bool = field(default=False)
     mounts: list[McpMount] = field(default_factory=list)
+    # The most bytes of images one tool result may carry (ToolResult.images,
+    # summed before encoding). A result over it is answered as a tool error.
+    tool_image_max_bytes: int = field(default=1024 * 1024)
 
     def get_tool_packages(self) -> list[str]:
         return normalize_paths(self.tool_packages)

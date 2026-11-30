@@ -13,11 +13,42 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Dict, Union
 
+
+@dataclass(frozen=True)
+class ToolImage:
+    """An image a tool returns next to its structured content.
+
+    ``data`` is the image file itself (the server bridge encodes it), and
+    ``mime_type`` says what it is (``image/jpeg``, ``image/png``, ``image/gif``
+    or ``image/webp``). ``caption`` is a short text placed right before the
+    image, so that a client shown several images can tell which is which.
+    """
+
+    data: bytes
+    mime_type: str
+    caption: str | None = None
+
+
+@dataclass(frozen=True)
+class ToolResult:
+    """What a tool returns when a dict is not enough: its dict and images.
+
+    ``structured`` is the same JSON-serializable dict a handler would return
+    by itself. The server bridge sends it as it sends a dict result (the JSON
+    text and the structured content) and adds ``images`` after the text. A
+    handler that has no image keeps returning a dict.
+    """
+
+    structured: Dict[str, Any]
+    images: tuple[ToolImage, ...] = ()
+
+
 # A tool handler receives the validated argument dict and returns structured
-# content (a JSON-serializable dict). Handlers may be sync or async; the server
-# bridge offloads sync handlers to a worker thread so blocking DB work does not
-# stall the event loop.
-ToolHandler = Callable[[Dict[str, Any]], Union[Dict[str, Any], Awaitable[Dict[str, Any]]]]
+# content (a JSON-serializable dict), or a ToolResult when it also returns
+# images. Handlers may be sync or async; the server bridge offloads sync
+# handlers to a worker thread so blocking DB work does not stall the event loop.
+ToolReturn = Union[Dict[str, Any], ToolResult]
+ToolHandler = Callable[[Dict[str, Any]], Union[ToolReturn, Awaitable[ToolReturn]]]
 
 
 @dataclass(frozen=True)

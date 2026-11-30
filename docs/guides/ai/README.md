@@ -27,6 +27,7 @@ class AiConfig:
     external_auth: McpExternalAuthConfig | None = None
     allow_in_production: bool = False
     mounts: list[McpMount] = field(default_factory=list)
+    tool_image_max_bytes: int = 1024 * 1024
 ```
 
 | フィールド | 意味 |
@@ -40,6 +41,7 @@ class AiConfig:
 | `external_auth` | 外部 IdP の access token を HTTP mount で受け付ける設定（`McpExternalAuthConfig`）。既定の `None` では挙動は何も変わらない。[External IdP auth](#external-idp-auth) 参照 |
 | `allow_in_production` | 本番で HTTP mount を有効にする明示的な opt-in。`check_ai_mcp` の判定だけを変え、起動の挙動は変えない（[Security Check Guide](../security_check.md) 参照）。`mounts` の全 mount にも及ぶ |
 | `mounts` | `mount_path` の mount とは別に、下流が自分で組み立てる MCP mount（`McpMount`）の一覧。各 mount は自分の `external_auth` と `app_factory` を持つ。既定の空リストでは何も変わらない。[Extra MCP mounts](#extra-mcp-mounts) 参照 |
+| `tool_image_max_bytes` | tool の結果 1 つが持てる画像の合計バイト数（base64 にする前）。既定 1 MiB。超えた結果は tool error になる。画像を返さない tool には関係しない。0 以下にすると、どの画像も返せない。[画像を返す](#画像を返す) 参照 |
 
 `config.ai.enable = True` のとき、`config.get_router_paths()` に
 `fast_domain.ai.api` が含まれ、アプリ起動時の lifecycle hook
@@ -96,6 +98,7 @@ fast_domain/ai/
 
 - **registry.py**: `ToolDefinition`（name / description / input_schema / handler）と
   `@mcp_tool(...)` を提供。登録は name をキーにした冪等更新（再 import で重複しない）。
+  画像を返す handler のための `ToolResult` / `ToolImage` もここにある（ただの dataclass）。
   MCP ライブラリに依存しない。
 - **server.py**: レジストリを low-level MCP `Server` にブリッジする。`build_mcp_server()`
   は transport 非依存で、HTTP は `StreamableHTTPSessionManager` に、stdio は SDK の
@@ -276,10 +279,54 @@ def get_item_summary(arguments: dict) -> dict:
 - handler の引数は `dict`、戻り値は JSON 化できる `dict` にする。
   `datetime` や `Decimal` は server bridge が JSON-safe に変換するが、公開 contract としては
   string / number / boolean / array / object に寄せる。
+- 画像を返すときだけ、`dict` の代わりに `ToolResult` を返す（[画像を返す](#画像を返す)）。
+  handler が MCP の型（`CallToolResult`、`ImageContent` など）を組み立てることはしない。
 - DB や外部状態に触る処理は既存の service / repository に委譲し、MCP handler 内で
   REST と別の business logic を再実装しない。
 - ローカル専用の stdio は admin JWT を要求しない。破壊的なミューテーション系ツールを
   追加する場合は、下流リポジトリ側で明示的な安全策と運用ルールを設計する。
+
+### 画像を返す
+
+tool は、構造化した結果の隣に画像を返せます。handler は `dict` の代わりに
+`fast_domain.ai.registry.ToolResult` を返します。`structured` が今までの `dict`、
+`images` が `ToolImage` の並びです。
+
+```python
+from fast_domain.ai.registry import ToolImage, ToolResult, mcp_tool
+
+@mcp_tool(
+    name="mine_py_get_item_photo",
+    description="Return the photo of a mine-py item.",
+    input_schema={
+        "type": "object",
+        "properties": {"item_id": {"type": "integer"}},
+        "required": ["item_id"],
+        "additionalProperties": False,
+    },
+)
+def get_item_photo(arguments: dict) -> ToolResult:
+    photo = load_photo(arguments["item_id"])  # existing service: bytes of a JPEG
+    return ToolResult(
+        structured={"item_id": arguments["item_id"], "photos": 1},
+        images=(ToolImage(data=photo, mime_type="image/jpeg", caption="1. front"),),
+    )
+```
+
+- `ToolImage.data` は画像ファイルそのもの（`bytes`）。base64 にするのは server bridge。
+- `ToolImage.mime_type` は `image/jpeg` / `image/png` / `image/gif` / `image/webp` のどれか。
+- `ToolImage.caption` は任意の短い text で、その画像の直前に置かれる（複数の画像を
+  見分けるため）。
+- 結果は、`dict` の結果と同じ JSON の text と `structuredContent` のあとに、画像が
+  並ぶ。`dict` を返す tool の結果は、何も変わらない。
+- 1 つの結果の画像の合計は `config.ai.tool_image_max_bytes`（既定 1 MiB）まで。
+  種類が違う・画像でない・大きすぎる結果は、画像を 1 枚も送らずに tool error になる
+  （文言は [対応する protocol revision](#対応する-protocol-revision) の表）。
+- 画像は小さくしてから返す。client によっては、大きい画像や多くの画像を 1 つの結果で
+  受け取ると表示できない。1 回に 1〜2 枚、長辺 1000 px 程度の JPEG が目安。
+- 画像は、それを見る agent にとって信頼できない入力になりうる（画像の中の文字）。
+  第三者が用意した画像を返す tool は、description にその由来を書く。
+- HTTP mount と stdio のどちらでも同じ結果になる。
 
 ### 動作確認
 
@@ -353,10 +400,15 @@ text が 1 つの tool error result として返り、2026-07-28 と `initialize
 | 未登録の tool | `Unknown tool: <name>` |
 | `arguments` が `inputSchema` に合わない（省略時は `{}`） | `Input validation error: <jsonschema の message>` |
 | ハンドラが例外を送出 | `str(exc)` |
-| 結果が dict でない（JSON 安全化の後） | `Unexpected return type from tool: <型名>` |
+| 結果が dict でない（JSON 安全化の後。`ToolResult` は `structured` を見る） | `Unexpected return type from tool: <型名>` |
+| `ToolResult.images` に `ToolImage` でないもの、空の `data`、`bytes` でない `data` がある | `Invalid image content from tool` |
+| 画像の `mime_type` が対応する種類でない | `Unsupported image type from tool: <mime_type>` |
+| 画像の合計が `config.ai.tool_image_max_bytes` を超える | `Image content too large from tool: <合計> bytes (limit <上限>)` |
 
 dict の結果は `structuredContent` と、`json.dumps(result, indent=2)` の text 1 つ
 になる。tool のハンドラは、今までどおり検証済みの引数 dict を受け取る。
+`ToolResult` の結果は、`structured` がその dict と同じ扱いになり、text のあとに画像が
+続く（`caption` のある画像は、その text、画像の順）。
 
 fast-domain の checkout で開発・テストする場合は、素の `uv sync` や
 `uv sync --extra ai` ではなく `uv sync --all-extras --dev` を使います
@@ -379,7 +431,9 @@ fast-domain の checkout で開発・テストする場合は、素の `uv sync`
   error 文言を返すことは `test_modern_protocol.py`（admin token と外部 token の両方）。
   `tests/integration_tests/ai/`
 - Unit: `tools/call` の各規則（未登録・省略 `arguments`・検証 error・ハンドラ例外・
-  dict でない結果・sync ハンドラのワーカースレッド実行）は `test_server_tools.py`。
+  dict でない結果・sync ハンドラのワーカースレッド実行・画像つきの結果と 3 つの画像の
+  error）は `test_server_tools.py`。画像つきの結果が両方の経路で同じことは
+  `test_modern_protocol.py`、stdio と同じ server で返ることは `test_stdio.py`。
 - 外部 token の検証: 設定の検証と token の検証は `tests/unit_tests/ai/test_external_auth.py`、
   拒否理由の分類（ログ専用）は `test_external_auth_details.py`。拒否ログの行は
   `tests/integration_tests/ai/test_external_auth_logging.py`。

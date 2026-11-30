@@ -6,6 +6,8 @@ import pytest
 
 from fast_domain.ai.registry import (
     ToolDefinition,
+    ToolImage,
+    ToolResult,
     get_registered_tools,
     get_tool,
     mcp_tool,
@@ -66,3 +68,27 @@ def test_importing_tool_package_twice_does_not_duplicate():
     assert names.count("get_task_log") == 1
     assert names.count("summarize_task_log_failures") == 1
     assert names.count("list_task_health") == 1
+
+
+def test_a_tool_result_is_plain_data_without_the_mcp_library():
+    import dataclasses
+
+    image = ToolImage(data=b"bytes", mime_type="image/png")
+    result = ToolResult(structured={"ok": True}, images=(image,))
+
+    assert ToolResult(structured={}).images == ()
+    assert image.caption is None
+    assert result.images[0] is image
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        result.structured = {}
+
+
+def test_the_registry_does_not_import_the_mcp_library():
+    import subprocess
+    import sys
+
+    code = (
+        "import sys; import fast_domain.ai.registry; "
+        "sys.exit(any(name == 'mcp' or name.startswith('mcp.') for name in sys.modules))"
+    )
+    assert subprocess.run([sys.executable, "-c", code]).returncode == 0

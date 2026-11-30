@@ -10,6 +10,7 @@ SDK client. Every request sets ``follow_redirects=False``.
 
 from __future__ import annotations
 
+import base64
 import json
 from dataclasses import dataclass
 
@@ -59,12 +60,33 @@ def _not_a_dict(arguments):
     return [1, 2]
 
 
+_PNG = b"made-up png bytes"
+
+
+def _with_image(arguments):
+    return registry.ToolResult(
+        structured={"count": 1},
+        images=(
+            registry.ToolImage(data=_PNG, mime_type="image/png", caption="1. front"),
+        ),
+    )
+
+
+def _with_a_bad_image(arguments):
+    return registry.ToolResult(
+        structured={},
+        images=(registry.ToolImage(data=_PNG, mime_type="text/html"),),
+    )
+
+
 @pytest.fixture
 def tools(isolated_registry):
     for name, schema, handler in (
         ("echo_tool", _ECHO_SCHEMA, _echo),
         ("boom_tool", {"type": "object", "properties": {}}, _boom),
         ("list_tool", {"type": "object", "properties": {}}, _not_a_dict),
+        ("image_tool", {"type": "object", "properties": {}}, _with_image),
+        ("bad_image_tool", {"type": "object", "properties": {}}, _with_a_bad_image),
     ):
         registry.register_tool(
             registry.ToolDefinition(
@@ -278,6 +300,39 @@ _CALL_CASES = [
         },
         id="non-dict-result",
     ),
+    pytest.param(
+        "image_tool",
+        {},
+        {
+            "content": [
+                {"type": "text", "text": json.dumps({"count": 1}, indent=2)},
+                {"type": "text", "text": "1. front"},
+                {
+                    "type": "image",
+                    "data": base64.b64encode(_PNG).decode("ascii"),
+                    "mimeType": "image/png",
+                },
+            ],
+            "structuredContent": {"count": 1},
+            "isError": False,
+        },
+        id="images",
+    ),
+    pytest.param(
+        "bad_image_tool",
+        {},
+        {
+            "content": [
+                {
+                    "type": "text",
+                    "text": "Unsupported image type from tool: text/html",
+                }
+            ],
+            "structuredContent": None,
+            "isError": True,
+        },
+        id="unsupported-image",
+    ),
 ]
 
 
@@ -406,6 +461,8 @@ def test_the_initialize_path_still_works(mcp):
         "echo_tool",
         "boom_tool",
         "list_tool",
+        "image_tool",
+        "bad_image_tool",
     }
     assert call.status_code == 200
     assert call.json()["result"]["structuredContent"] == {

@@ -207,3 +207,49 @@ def test_main_registers_tools_before_starting_stdio(monkeypatch):
         ("register", stdio.config),
         ("run", stdio._run_stdio),
     ]
+
+
+async def test_memory_transport_returns_the_images_of_a_tool_result():
+    import base64
+
+    from fast_domain.ai.registry import ToolImage, ToolResult
+
+    png = b"made-up png bytes"
+
+    @mcp_tool(
+        name="image_probe_tool",
+        description="Returns an image next to its dict.",
+        input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+    )
+    async def image_probe_tool(arguments):
+        return ToolResult(
+            structured={"count": 1},
+            images=(ToolImage(data=png, mime_type="image/png", caption="1. front"),),
+        )
+
+    server = build_mcp_server()
+
+    async with create_client_server_memory_streams() as (
+        client_streams,
+        server_streams,
+    ):
+        async with anyio.create_task_group() as task_group:
+            task_group.start_soon(
+                server.run,
+                server_streams[0],
+                server_streams[1],
+                server.create_initialization_options(),
+            )
+            async with ClientSession(client_streams[0], client_streams[1]) as session:
+                await session.initialize()
+                result = await session.call_tool("image_probe_tool", {})
+
+            task_group.cancel_scope.cancel()
+
+    assert result.is_error is False
+    assert result.structured_content == {"count": 1}
+    text, caption, image = result.content
+    assert json.loads(text.text) == {"count": 1}
+    assert caption.text == "1. front"
+    assert (image.type, image.mime_type) == ("image", "image/png")
+    assert base64.b64decode(image.data) == png

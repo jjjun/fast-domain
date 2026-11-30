@@ -10,6 +10,7 @@ this module keeps no state between application starts.
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import datetime as _dt
 import inspect
@@ -24,9 +25,17 @@ from mcp.server.context import ServerRequestContext
 from mcp.server.lowlevel import Server
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 
-from fast_domain.ai.registry import get_registered_tools, get_tool
+from fast_domain.ai.registry import (
+    ToolImage,
+    ToolResult,
+    get_registered_tools,
+    get_tool,
+)
 
 MCP_SERVER_NAME = "fast-domain-ai"
+
+# The images a tool may return (ToolImage.mime_type).
+TOOL_IMAGE_MIME_TYPES = frozenset({"image/jpeg", "image/png", "image/gif", "image/webp"})
 
 
 def _json_default(obj: Any) -> Any:
@@ -49,6 +58,60 @@ def _json_default(obj: Any) -> Any:
 def _to_json_safe(result: Any) -> Any:
     """Round-trip a tool result so it contains only JSON-native types."""
     return json.loads(json.dumps(result, default=_json_default))
+
+
+class _ImageRefused(Exception):
+    """Images of a tool result that are not sent; the text is the tool error."""
+
+
+def _image_contents(
+    images: Any,
+) -> list[mcp_types.TextContent | mcp_types.ImageContent]:
+    """The content items of a tool result's images, each after its caption.
+
+    Raises ``_ImageRefused`` for what is not an image of a supported type and
+    for images that together are larger than ``config.ai.tool_image_max_bytes``.
+    The bytes of an image are never put in an error text or a log line.
+    """
+    try:
+        images = tuple(images)
+    except TypeError:
+        raise _ImageRefused("Invalid image content from tool") from None
+    for image in images:
+        valid = (
+            isinstance(image, ToolImage)
+            and isinstance(image.data, (bytes, bytearray))
+            and len(image.data) > 0
+            and isinstance(image.mime_type, str)
+            and (image.caption is None or isinstance(image.caption, str))
+        )
+        if not valid:
+            raise _ImageRefused("Invalid image content from tool")
+        if image.mime_type not in TOOL_IMAGE_MIME_TYPES:
+            raise _ImageRefused(f"Unsupported image type from tool: {image.mime_type}")
+    if not images:
+        return []
+
+    from fast_domain.config import config
+
+    limit = config.ai.tool_image_max_bytes
+    total = sum(len(image.data) for image in images)
+    if total > limit:
+        raise _ImageRefused(
+            f"Image content too large from tool: {total} bytes (limit {limit})"
+        )
+    contents: list[mcp_types.TextContent | mcp_types.ImageContent] = []
+    for image in images:
+        if image.caption:
+            contents.append(mcp_types.TextContent(type="text", text=image.caption))
+        contents.append(
+            mcp_types.ImageContent(
+                type="image",
+                data=base64.b64encode(image.data).decode("ascii"),
+                mime_type=image.mime_type,
+            )
+        )
+    return contents
 
 
 def _error_result(message: str) -> mcp_types.CallToolResult:
@@ -86,6 +149,10 @@ async def _call_tool(
     handler exception into an error result, so both happen here. That keeps the
     registry contract ("a tool handler receives the validated argument dict")
     and the error texts the same as the 1.x SDK produced.
+
+    A handler returns a dict, or a ``ToolResult`` when it also returns images:
+    its dict is answered exactly as a dict result is, and the images follow the
+    JSON text (``_image_contents``).
     """
     definition = get_tool(params.name)
     if definition is None:
@@ -106,6 +173,9 @@ async def _call_tool(
         else:
             # Offload sync handlers (blocking DB work) to a worker thread.
             result = await anyio.to_thread.run_sync(handler, arguments)
+        images: Any = ()
+        if isinstance(result, ToolResult):
+            result, images = result.structured, result.images
         result = _to_json_safe(result)
     except Exception as exc:
         return _error_result(str(exc))
@@ -114,9 +184,14 @@ async def _call_tool(
         return _error_result(
             f"Unexpected return type from tool: {type(result).__name__}"
         )
+    try:
+        image_contents = _image_contents(images)
+    except _ImageRefused as exc:
+        return _error_result(str(exc))
     return mcp_types.CallToolResult(
         content=[
-            mcp_types.TextContent(type="text", text=json.dumps(result, indent=2))
+            mcp_types.TextContent(type="text", text=json.dumps(result, indent=2)),
+            *image_contents,
         ],
         structured_content=result,
         is_error=False,

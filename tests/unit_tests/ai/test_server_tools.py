@@ -7,6 +7,7 @@ are called the way the SDK calls them: ``handler(ctx, params)``.
 
 from __future__ import annotations
 
+import base64
 import json
 import threading
 from datetime import datetime, timezone
@@ -21,7 +22,7 @@ pytest.importorskip("mcp")
 
 import mcp.types as mcp_types
 
-from fast_domain.ai.registry import mcp_tool
+from fast_domain.ai.registry import ToolImage, ToolResult, mcp_tool
 from fast_domain.ai.server import MCP_SERVER_NAME, build_mcp_server
 
 pytestmark = pytest.mark.usefixtures("isolated_registry")
@@ -273,3 +274,154 @@ async def test_an_async_handler_is_awaited_on_the_event_loop_thread():
     assert result.is_error is False
     assert result.structured_content == {"awaited": True}
     assert threads["handler"] == threading.get_ident()
+
+
+# --- results with images ---------------------------------------------------------------
+
+_NO_ARGUMENTS = {"type": "object", "properties": {}}
+_JPEG = b"\xff\xd8\xff\xe0 made-up jpeg bytes"
+_PNG = b"\x89PNG\r\n\x1a\n made-up png bytes"
+
+
+def _image_tool(result):
+    @mcp_tool(name="image_tool", description="Images.", input_schema=_NO_ARGUMENTS)
+    def image_tool(arguments):
+        return result
+
+    return image_tool
+
+
+async def test_a_tool_result_without_images_answers_as_its_dict_does():
+    _image_tool(ToolResult(structured={"ok": True, "name": "あ"}))
+
+    result = await _call("image_tool", {})
+
+    expected = {"ok": True, "name": "あ"}
+    assert result.is_error is False
+    assert result.structured_content == expected
+    assert _text(result) == json.dumps(expected, indent=2)
+
+
+async def test_images_follow_the_json_text_each_after_its_caption():
+    _image_tool(
+        ToolResult(
+            structured={"count": 2},
+            images=(
+                ToolImage(data=_JPEG, mime_type="image/jpeg", caption="1. front"),
+                ToolImage(data=_PNG, mime_type="image/png"),
+            ),
+        )
+    )
+
+    result = await _call("image_tool", {})
+
+    assert result.is_error is False
+    assert result.structured_content == {"count": 2}
+    text, caption, first, second = result.content
+    assert (text.type, text.text) == ("text", json.dumps({"count": 2}, indent=2))
+    assert (caption.type, caption.text) == ("text", "1. front")
+    assert (first.type, first.mime_type) == ("image", "image/jpeg")
+    assert base64.b64decode(first.data) == _JPEG
+    assert (second.type, second.mime_type) == ("image", "image/png")
+    assert base64.b64decode(second.data) == _PNG
+
+
+async def test_the_structured_part_of_a_tool_result_is_made_json_safe():
+    moment = datetime(2026, 6, 11, 9, 30, tzinfo=timezone.utc)
+    _image_tool(
+        ToolResult(
+            structured={"taken_at": moment},
+            images=[ToolImage(data=_JPEG, mime_type="image/jpeg")],
+        )
+    )
+
+    result = await _call("image_tool", {})
+
+    assert result.structured_content == {"taken_at": moment.isoformat()}
+    assert [content.type for content in result.content] == ["text", "image"]
+
+
+async def test_an_async_handler_may_return_images():
+    @mcp_tool(name="async_image_tool", description="A.", input_schema=_NO_ARGUMENTS)
+    async def async_image_tool(arguments):
+        return ToolResult(
+            structured={}, images=(ToolImage(data=_JPEG, mime_type="image/jpeg"),)
+        )
+
+    result = await _call("async_image_tool", {})
+
+    assert [content.type for content in result.content] == ["text", "image"]
+
+
+async def test_a_tool_result_whose_structured_part_is_not_a_dict_is_an_error_result():
+    _image_tool(ToolResult(structured=[1, 2]))
+
+    result = await _call("image_tool", {})
+
+    assert result.is_error is True
+    assert _text(result) == "Unexpected return type from tool: list"
+
+
+@pytest.mark.parametrize("mime_type", ["image/svg+xml", "text/html", "", "IMAGE/JPEG"])
+async def test_an_image_of_another_type_is_an_error_result(mime_type):
+    _image_tool(
+        ToolResult(structured={}, images=(ToolImage(data=_JPEG, mime_type=mime_type),))
+    )
+
+    result = await _call("image_tool", {})
+
+    assert result.is_error is True
+    assert _text(result) == f"Unsupported image type from tool: {mime_type}"
+    assert result.structured_content is None
+
+
+@pytest.mark.parametrize(
+    "image",
+    [
+        ToolImage(data=b"", mime_type="image/jpeg"),
+        ToolImage(data="not bytes", mime_type="image/jpeg"),
+        ToolImage(data=_JPEG, mime_type=None),
+        ToolImage(data=_JPEG, mime_type="image/jpeg", caption=7),
+        {"data": _JPEG, "mime_type": "image/jpeg"},
+        _JPEG,
+    ],
+)
+async def test_what_is_not_an_image_is_an_error_result(image):
+    _image_tool(ToolResult(structured={}, images=(image,)))
+
+    result = await _call("image_tool", {})
+
+    assert result.is_error is True
+    assert _text(result) == "Invalid image content from tool"
+
+
+async def test_images_larger_than_the_limit_together_are_an_error_result(monkeypatch):
+    from fast_domain.config import config
+
+    monkeypatch.setattr(config.ai, "tool_image_max_bytes", 10)
+    six = ToolImage(data=b"123456", mime_type="image/png")
+    _image_tool(ToolResult(structured={}, images=(six, six)))
+
+    result = await _call("image_tool", {})
+
+    assert result.is_error is True
+    assert _text(result) == "Image content too large from tool: 12 bytes (limit 10)"
+
+
+async def test_images_up_to_the_limit_are_returned(monkeypatch):
+    from fast_domain.config import config
+
+    monkeypatch.setattr(config.ai, "tool_image_max_bytes", 12)
+    six = ToolImage(data=b"123456", mime_type="image/png")
+    _image_tool(ToolResult(structured={}, images=(six, six)))
+
+    result = await _call("image_tool", {})
+
+    assert result.is_error is False
+    assert [content.type for content in result.content] == ["text", "image", "image"]
+
+
+def test_the_default_limit_of_images_is_one_mebibyte():
+    from fast_domain.ai.config import AiConfig
+
+    assert AiConfig().tool_image_max_bytes == 1024 * 1024
