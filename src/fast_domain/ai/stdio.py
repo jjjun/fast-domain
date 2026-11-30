@@ -5,7 +5,7 @@ from __future__ import annotations
 import anyio
 from mcp.server.stdio import stdio_server
 
-from fast_domain.ai.api import register_ai_tools
+from fast_domain.ai.api import register_ai_tools, validate_server_settings
 from fast_domain.ai.server import build_mcp_server
 from fast_domain.config import config
 
@@ -23,6 +23,7 @@ async def _run_stdio() -> None:
 
 def main() -> None:
     """Console-script entry point for local MCP clients."""
+    validate_server_settings(config)
     register_ai_tools(config)
     anyio.run(_run_stdio)
 

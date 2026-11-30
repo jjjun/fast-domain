@@ -253,3 +253,42 @@ async def test_memory_transport_returns_the_images_of_a_tool_result():
     assert caption.text == "1. front"
     assert (image.type, image.mime_type) == ("image", "image/png")
     assert base64.b64decode(image.data) == png
+
+
+def test_main_checks_the_server_settings_before_registering_tools(monkeypatch):
+    from fast_domain.ai import stdio
+
+    calls: list[str] = []
+    monkeypatch.setattr(stdio.config.ai, "tool_result_text", "pretty")
+    monkeypatch.setattr(stdio, "register_ai_tools", lambda cfg: calls.append("register"))
+    monkeypatch.setattr(stdio.anyio, "run", lambda target: calls.append("run"))
+
+    with pytest.raises(RuntimeError, match="Invalid config.ai: tool_result_text"):
+        stdio.main()
+
+    assert calls == []
+
+
+async def test_memory_transport_hands_out_the_configured_instructions(monkeypatch):
+    from fast_domain.config import config
+
+    monkeypatch.setattr(config.ai, "instructions", "Answer from the tools only.")
+    server = build_mcp_server()
+
+    async with create_client_server_memory_streams() as (
+        client_streams,
+        server_streams,
+    ):
+        async with anyio.create_task_group() as task_group:
+            task_group.start_soon(
+                server.run,
+                server_streams[0],
+                server_streams[1],
+                server.create_initialization_options(),
+            )
+            async with ClientSession(client_streams[0], client_streams[1]) as session:
+                initialized = await session.initialize()
+
+            task_group.cancel_scope.cancel()
+
+    assert initialized.instructions == "Answer from the tools only."

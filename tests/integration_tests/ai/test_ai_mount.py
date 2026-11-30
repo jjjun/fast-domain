@@ -225,3 +225,26 @@ def test_a_stopped_app_answers_503_while_another_app_still_runs(
     assert stopped.status_code == 503
     assert stopped.content == b'{"detail":"MCP server is not running"}'
     assert running.status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [("instructions", ""), ("instructions", 7), ("tool_result_text", "pretty")],
+)
+def test_setup_rejects_invalid_server_settings_before_mounting(
+    ai_enabled, isolated_registry, monkeypatch, name, value
+):
+    from fastapi import FastAPI
+
+    from fast_domain.ai import registry
+    from fast_domain.ai.api import setup_ai_feature
+    from fast_domain.config import config
+
+    monkeypatch.setattr(config.ai, name, value)
+    app = FastAPI()
+
+    with pytest.raises(RuntimeError, match="Invalid config.ai: " + name):
+        setup_ai_feature(app, config)
+
+    assert registry.get_registered_tools() == ()
+    assert not [route for route in app.routes if getattr(route, "path", "") == "/mcp"]

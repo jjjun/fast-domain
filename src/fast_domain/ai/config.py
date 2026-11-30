@@ -251,6 +251,12 @@ class McpMount:
     params: dict[str, str] = field(default_factory=dict)
 
 
+# How the JSON text of a dict tool result is written (AiConfig.tool_result_text).
+TOOL_RESULT_TEXT_INDENTED = "indented"
+TOOL_RESULT_TEXT_COMPACT = "compact"
+TOOL_RESULT_TEXTS = (TOOL_RESULT_TEXT_INDENTED, TOOL_RESULT_TEXT_COMPACT)
+
+
 @dataclass
 class AiConfig:
     """Feature settings for fast_domain.ai.
@@ -275,6 +281,33 @@ class AiConfig:
     # The most bytes of images one tool result may carry (ToolResult.images,
     # summed before encoding). A result over it is answered as a tool error.
     tool_image_max_bytes: int = field(default=1024 * 1024)
+    # What the default MCP server tells a client about itself (MCP
+    # "instructions"): what it is for, which tool answers what. None sends
+    # none. Extra mounts build their own servers and set their own.
+    instructions: str | None = field(default=None)
+    # How the JSON text of a dict tool result is written: "indented"
+    # (indent=2, non-ASCII escaped, as the 1.x SDK did) or "compact" (no
+    # whitespace, characters kept). The structured content is the same.
+    tool_result_text: str = field(default=TOOL_RESULT_TEXT_INDENTED)
 
     def get_tool_packages(self) -> list[str]:
         return normalize_paths(self.tool_packages)
+
+
+def server_settings_problems(ai: Any) -> list[str]:
+    """Problems of the settings of the default MCP server (``config.ai``).
+
+    ``instructions`` is None or a non-empty string; ``tool_result_text`` is one
+    of ``TOOL_RESULT_TEXTS``.
+    """
+    problems: list[str] = []
+    instructions = ai.instructions
+    if instructions is not None and (
+        not isinstance(instructions, str) or not instructions.strip()
+    ):
+        problems.append("instructions must be a non-empty string or None")
+    if ai.tool_result_text not in TOOL_RESULT_TEXTS:
+        problems.append(
+            "tool_result_text must be one of: " + ", ".join(TOOL_RESULT_TEXTS)
+        )
+    return problems

@@ -41,7 +41,11 @@ from fast_domain.ai.api.mounts import (
     start_mount,
 )
 from fast_domain.ai.api.protected_resource import register_metadata_route
-from fast_domain.ai.config import McpExternalAuthConfig, external_auth_problems
+from fast_domain.ai.config import (
+    McpExternalAuthConfig,
+    external_auth_problems,
+    server_settings_problems,
+)
 from fast_domain.ai.principal import DEFAULT_MOUNT_NAME
 from fast_domain.ai.server import create_default_mount
 from fast_domain.config import config
@@ -99,10 +103,22 @@ def validate_external_auth(cfg: Any, external_auth: McpExternalAuthConfig) -> No
         )
 
 
+def validate_server_settings(cfg: Any) -> None:
+    """Fail startup when the default MCP server is misconfigured.
+
+    ``config.ai.instructions`` and ``config.ai.tool_result_text``; the stdio
+    entry point checks them too.
+    """
+    problems = server_settings_problems(cfg.ai)
+    if problems:
+        raise RuntimeError("Invalid config.ai: " + "; ".join(problems) + ".")
+
+
 def setup_ai_feature(app: Any, cfg: Any | None = None) -> None:
     """Register tools and mount the MCP app (idempotent)."""
     cfg = cfg or config
     cfg.validate_http_security()
+    validate_server_settings(cfg)
     external_auth = cfg.ai.external_auth
     if external_auth is not None:
         validate_external_auth(cfg, external_auth)
@@ -142,4 +158,5 @@ __all__ = [
     "setup_ai_feature",
     "validate_external_auth",
     "validate_mounts",
+    "validate_server_settings",
 ]

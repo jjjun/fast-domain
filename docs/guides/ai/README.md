@@ -28,6 +28,8 @@ class AiConfig:
     allow_in_production: bool = False
     mounts: list[McpMount] = field(default_factory=list)
     tool_image_max_bytes: int = 1024 * 1024
+    instructions: str | None = None
+    tool_result_text: str = "indented"
 ```
 
 | フィールド | 意味 |
@@ -42,13 +44,15 @@ class AiConfig:
 | `allow_in_production` | 本番で HTTP mount を有効にする明示的な opt-in。`check_ai_mcp` の判定だけを変え、起動の挙動は変えない（[Security Check Guide](../security_check.md) 参照）。`mounts` の全 mount にも及ぶ |
 | `mounts` | `mount_path` の mount とは別に、下流が自分で組み立てる MCP mount（`McpMount`）の一覧。各 mount は自分の `external_auth` と `app_factory` を持つ。既定の空リストでは何も変わらない。[Extra MCP mounts](#extra-mcp-mounts) 参照 |
 | `tool_image_max_bytes` | tool の結果 1 つが持てる画像の合計バイト数（base64 にする前）。既定 1 MiB。超えた結果は tool error になる。画像を返さない tool には関係しない。0 以下にすると、どの画像も返せない。[画像を返す](#画像を返す) 参照 |
+| `instructions` | 既定の mount の MCP server が client に渡す案内（MCP の `instructions`）。既定の `None` では何も渡さない。stdio でも同じ。[Server の案内](#server-の案内instructions) 参照 |
+| `tool_result_text` | dict の結果の JSON text の書き方。既定の `"indented"` は今までどおり（`indent=2`、非 ASCII は `\uXXXX`）。`"compact"` は空白なし・文字はそのまま。`structuredContent` は変わらない。[結果の text の書き方](#結果の-text-の書き方) 参照 |
 
 `config.ai.enable = True` のとき、`config.get_router_paths()` に
 `fast_domain.ai.api` が含まれ、アプリ起動時の lifecycle hook
 （`ai_lifespan`）が次を行います。
 
 1. `config.validate_http_security()` を呼び、auth が使えない構成なら起動を失敗させる。
-   続けて `config.ai.external_auth`（設定されていれば）と `config.ai.mounts`（空でなければ
+   続けて `config.ai.instructions` と `config.ai.tool_result_text`、`config.ai.external_auth`（設定されていれば）と `config.ai.mounts`（空でなければ
    全 mount をまとめて）を検証し、不正なら起動を失敗させる。ここまでは何も登録しない
 2. `expose_builtin_task_log_tools` が真なら組み込みのタスクログツールを登録。
    `expose_builtin_error_log_tools` と `config.errorlog.enable` がどちらも真なら
@@ -286,6 +290,49 @@ def get_item_summary(arguments: dict) -> dict:
 - ローカル専用の stdio は admin JWT を要求しない。破壊的なミューテーション系ツールを
   追加する場合は、下流リポジトリ側で明示的な安全策と運用ルールを設計する。
 
+### Server の案内（instructions）
+
+MCP server は、tool ごとの description とは別に、server 全体についての text を 1 つ
+client に渡せます（何のための server か、どの tool がどの質問に答えるか、数字の読み方
+など）。`config.ai.instructions` に文字列を入れると、既定の mount の server がそれを
+持ちます。
+
+```python
+def hook_config(config):
+    config.ai.enable = True
+    config.ai.instructions = "Answer from what the tools return. Times are JST."
+    return config
+```
+
+- 既定の `None` では、案内を渡さない（今までと同じ）。空文字や文字列でない値は、起動時に
+  `Invalid config.ai: ...` で失敗する（`fast-domain-mcp` も同じ検査をする）。
+- `initialize` の結果と、2026-07-28 の `server/discover` の結果の `instructions` に入る。
+  HTTP mount と stdio のどちらでも同じ。
+- client がそれをどこまで使うかは client 次第。tool を正しく呼ぶのに欠かせないことは、
+  tool の description と `input_schema` に書く。
+- session のたびに渡るので短く保つ。接続先・secret・実データの値は書かない
+  （tool の結果と同じく、client の運営者に渡る）。
+- server を組み立てるときに読むので、変えたらアプリを起動し直す。
+- `config.ai.mounts` の mount は、自分の server を自分で組み立てる。この設定は及ばない。
+
+### 結果の text の書き方
+
+dict の結果は、`structuredContent` と、同じ内容の JSON text の両方で返ります（MCP は、
+構造化した結果を返す tool が text も返すことを勧めている）。text の書き方は
+`config.ai.tool_result_text` で選びます。
+
+| 値 | text | 向き |
+|---|---|---|
+| `"indented"`（既定） | `json.dumps(result, indent=2)`。非 ASCII は `\uXXXX` | 1.x SDK と同じ text を期待する client |
+| `"compact"` | `json.dumps(result, ensure_ascii=False, separators=(",", ":"))` | 結果が大きい、または日本語などを多く含む tool |
+
+- どちらの text も、JSON として読めば `structuredContent` と同じ。変わるのは大きさだけ。
+  日本語の 1 文字は、`"indented"` では 6 文字（`\uXXXX`）になる。行の多い結果では、
+  `"compact"` で text が半分以下になる。
+- 既定の mount の全 tool に及ぶ（tool ごとには選べない）。tool error の text と画像は
+  変わらない。`"indented"` と `"compact"` 以外の値は、起動時に失敗する。
+- 呼び出しのたびに読むので、テストでは `config.ai.tool_result_text` を差し替えるだけでよい。
+
 ### 画像を返す
 
 tool は、構造化した結果の隣に画像を返せます。handler は `dict` の代わりに
@@ -406,7 +453,8 @@ text が 1 つの tool error result として返り、2026-07-28 と `initialize
 | 画像の合計が `config.ai.tool_image_max_bytes` を超える | `Image content too large from tool: <合計> bytes (limit <上限>)` |
 
 dict の結果は `structuredContent` と、`json.dumps(result, indent=2)` の text 1 つ
-になる。tool のハンドラは、今までどおり検証済みの引数 dict を受け取る。
+になる（`config.ai.tool_result_text = "compact"` のときは、空白なしで文字をそのまま
+書いた text。[結果の text の書き方](#結果の-text-の書き方)）。tool のハンドラは、今までどおり検証済みの引数 dict を受け取る。
 `ToolResult` の結果は、`structured` がその dict と同じ扱いになり、text のあとに画像が
 続く（`caption` のある画像は、その text、画像の順）。
 
@@ -434,6 +482,10 @@ fast-domain の checkout で開発・テストする場合は、素の `uv sync`
   dict でない結果・sync ハンドラのワーカースレッド実行・画像つきの結果と 3 つの画像の
   error）は `test_server_tools.py`。画像つきの結果が両方の経路で同じことは
   `test_modern_protocol.py`、stdio と同じ server で返ることは `test_stdio.py`。
+- `config.ai.instructions` と `config.ai.tool_result_text`: 検査と既定、server が案内を
+  持つこと、compact の text は `tests/unit_tests/ai/test_server_settings.py`。案内が両方の
+  経路で届くことと compact の text が両方の経路で同じことは `test_modern_protocol.py`、
+  不正な設定で何も登録せずに起動が失敗することは `test_ai_mount.py`、stdio は `test_stdio.py`。
 - 外部 token の検証: 設定の検証と token の検証は `tests/unit_tests/ai/test_external_auth.py`、
   拒否理由の分類（ログ専用）は `test_external_auth_details.py`。拒否ログの行は
   `tests/integration_tests/ai/test_external_auth_logging.py`。

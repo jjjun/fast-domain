@@ -24,6 +24,7 @@ pytest.importorskip("mcp")
 from starlette.testclient import TestClient
 
 from fast_domain.ai import registry
+from fast_domain.config import config
 from fast_domain.testing import create_test_user_with_role
 from tests.fixtures.ai_http import build_app
 
@@ -486,3 +487,60 @@ def test_an_anonymous_server_discover_is_answered_by_the_guard(
     assert response.headers["www-authenticate"] == (
         f'Bearer resource_metadata="{METADATA_URL}"'
     )
+
+
+# --- the settings of the default server ------------------------------------------------
+
+_INSTRUCTIONS = "Answer from the tools only. \u3042"
+
+_INITIALIZE = {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "initialize",
+    "params": {
+        "protocolVersion": LEGACY_VERSION,
+        "capabilities": {},
+        "clientInfo": {"name": "test", "version": "1.0"},
+    },
+}
+
+
+@pytest.fixture
+def instructions(monkeypatch):
+    """Set before the app starts: the server is built with them."""
+    monkeypatch.setattr(config.ai, "instructions", _INSTRUCTIONS)
+    return _INSTRUCTIONS
+
+
+def test_no_instructions_are_sent_by_default(mcp):
+    discover = mcp.modern("server/discover")
+    initialize = mcp.post(_INITIALIZE)
+
+    assert discover.json()["result"].get("instructions") is None
+    assert initialize.json()["result"].get("instructions") is None
+
+
+def test_the_configured_instructions_reach_a_client_on_both_paths(instructions, mcp):
+    discover = mcp.modern("server/discover")
+    initialize = mcp.post(_INITIALIZE)
+
+    assert discover.status_code == 200
+    assert discover.json()["result"]["instructions"] == instructions
+    assert initialize.status_code == 200
+    assert initialize.json()["result"]["instructions"] == instructions
+
+
+def test_the_compact_text_is_the_same_on_both_paths(mcp, monkeypatch):
+    monkeypatch.setattr(config.ai, "tool_result_text", "compact")
+    params = _call_params("echo_tool", {"value": 1})
+
+    modern = mcp.modern("tools/call", params)
+    legacy = mcp.legacy("tools/call", params)
+
+    expected = {
+        "content": [{"type": "text", "text": '{"ok":true,"arguments":{"value":1}}'}],
+        "structuredContent": {"ok": True, "arguments": {"value": 1}},
+        "isError": False,
+    }
+    assert _call_result(modern) == expected
+    assert _call_result(legacy) == expected

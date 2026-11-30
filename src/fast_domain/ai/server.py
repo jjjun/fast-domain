@@ -25,6 +25,7 @@ from mcp.server.context import ServerRequestContext
 from mcp.server.lowlevel import Server
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 
+from fast_domain.ai.config import TOOL_RESULT_TEXT_COMPACT
 from fast_domain.ai.registry import (
     ToolImage,
     ToolResult,
@@ -114,6 +115,20 @@ def _image_contents(
     return contents
 
 
+def _result_text(result: dict[str, Any]) -> str:
+    """The JSON text of a dict result, as ``config.ai.tool_result_text`` says.
+
+    Indented with non-ASCII escaped by default (what the 1.x SDK produced), or
+    compact with the characters kept. Either way it parses to the structured
+    content.
+    """
+    from fast_domain.config import config
+
+    if config.ai.tool_result_text == TOOL_RESULT_TEXT_COMPACT:
+        return json.dumps(result, ensure_ascii=False, separators=(",", ":"))
+    return json.dumps(result, indent=2)
+
+
 def _error_result(message: str) -> mcp_types.CallToolResult:
     """Build a tool error result carrying a single text content."""
     return mcp_types.CallToolResult(
@@ -190,7 +205,7 @@ async def _call_tool(
         return _error_result(str(exc))
     return mcp_types.CallToolResult(
         content=[
-            mcp_types.TextContent(type="text", text=json.dumps(result, indent=2)),
+            mcp_types.TextContent(type="text", text=_result_text(result)),
             *image_contents,
         ],
         structured_content=result,
@@ -199,9 +214,15 @@ async def _call_tool(
 
 
 def build_mcp_server() -> Server:
-    """Build a low-level MCP server whose handlers read the live tool registry."""
+    """Build a low-level MCP server whose handlers read the live tool registry.
+
+    It carries ``config.ai.instructions`` (None by default: no instructions).
+    """
+    from fast_domain.config import config
+
     return Server(
         MCP_SERVER_NAME,
+        instructions=config.ai.instructions,
         on_list_tools=_list_tools,
         on_call_tool=_call_tool,
     )
