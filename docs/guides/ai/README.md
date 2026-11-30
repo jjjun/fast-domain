@@ -102,7 +102,8 @@ fast_domain/ai/
 
 - **registry.py**: `ToolDefinition`（name / description / input_schema / handler）と
   `@mcp_tool(...)` を提供。登録は name をキーにした冪等更新（再 import で重複しない）。
-  画像を返す handler のための `ToolResult` / `ToolImage` もここにある（ただの dataclass）。
+  画像や `_meta` を返す handler のための `ToolResult` / `ToolImage`、MCP Apps の画面などの
+  資源を登録する `ResourceDefinition` と `@mcp_resource(...)` もここにある（ただの dataclass）。
   MCP ライブラリに依存しない。
 - **server.py**: レジストリを low-level MCP `Server` にブリッジする。`build_mcp_server()`
   は transport 非依存で、HTTP は `StreamableHTTPSessionManager` に、stdio は SDK の
@@ -375,6 +376,60 @@ def get_item_photo(arguments: dict) -> ToolResult:
   第三者が用意した画像を返す tool は、description にその由来を書く。
 - HTTP mount と stdio のどちらでも同じ結果になる。
 
+### 画面を出す（MCP Apps）
+
+tool の結果を、client の会話の中の画面（MCP Apps。ChatGPT の Apps SDK の UI）で見せられます。
+tool の結果の画像（`ToolImage`）はモデルへの入力で、ChatGPT はそれを利用者の画面に描かない。
+利用者に見せたい画像や表は、画面で出します。
+
+```python
+from fast_domain.ai.registry import MCP_APP_MIME_TYPE, ToolResult, mcp_resource, mcp_tool
+
+VIEW = "ui://mine-py/item-photo-1.html"  # 中身を変えたら URI も変える
+
+@mcp_resource(
+    VIEW,
+    name="item_photo_view",
+    mime_type=MCP_APP_MIME_TYPE,
+    meta={"ui": {"prefersBorder": False, "csp": {"connectDomains": [], "resourceDomains": []}}},
+)
+def item_photo_view() -> str:
+    return PHOTO_VIEW_HTML  # ui/initialize と ui/notifications/tool-result を扱う HTML
+
+@mcp_tool(
+    name="mine_py_show_item_photo",
+    description="Show the photo of a mine-py item.",
+    input_schema={...},
+    meta={"ui": {"resourceUri": VIEW}},
+)
+def show_item_photo(arguments: dict) -> ToolResult:
+    photo = load_photo(arguments["item_id"])  # existing service
+    return ToolResult(
+        structured={"item_id": arguments["item_id"], "found": True},
+        meta={"image": {"data": base64.b64encode(photo).decode(), "mimeType": "image/jpeg"}},
+    )
+```
+
+- `@mcp_tool(meta=...)` は、`tools/list` のその tool の `_meta` になる。画面を指すのは
+  `{"ui": {"resourceUri": "ui://..."}}`。`meta` のない tool の一覧は、今までと同じ。
+- `@mcp_resource` は、`resources/list` と `resources/read` で返す資源を登録する。読む関数は
+  引数を取らず、`str`（HTML など）か `bytes` を返す（sync でも async でもよい。軽い処理にする）。
+  `meta` は、一覧と中身の両方の `_meta` に入る（画面の `ui` の設定。`csp` など）。
+- `ToolResult.meta` は、結果の `_meta` になる（JSON 安全化をかける）。client が画面に渡す
+  データで、モデルが読む text と `structuredContent` には入らない。2026-07-28 の経路では、
+  SDK が自分の `io.modelcontextprotocol/serverInfo` を同じ `_meta` に足す。
+- 資源の登録は、tool と同じく `config.ai.tool_packages` の import の副作用で行う。server を
+  組み立てるとき（起動時）に資源が 1 つもなければ、`resources` の能力も、`resources/list`・
+  `resources/read` も出さない（今までと同じ）。
+- 知らない URI は `Unknown resource: <uri>`（JSON-RPC の `-32602`）。読む関数の失敗と、`str`・
+  `bytes` でない戻り値は `Failed to read resource: <uri>`（`-32603`。例外はログにだけ出す）。
+- 画面は client の中の隔離された枠で動く。外への通信を許すかは、`meta` の `ui.csp` で決める
+  （`connectDomains` を空にすれば、画面は外と通信しない）。画像は `_meta` に入れて渡し、
+  `data:` の URI で出せる。
+- client は画面を URI ごとに覚えることがある。画面の HTML を変えたら、URI も変える（中身の
+  ハッシュを URI に入れるなど）。
+- `config.ai.mounts` の mount は、自分の server を自分で組み立てる。この登録は及ばない。
+
 ### 動作確認
 
 下流リポジトリでは、まず `CONFIG_HOOK` つきで stdio server が起動できることを確認します。
@@ -451,12 +506,14 @@ text が 1 つの tool error result として返り、2026-07-28 と `initialize
 | `ToolResult.images` に `ToolImage` でないもの、空の `data`、`bytes` でない `data` がある | `Invalid image content from tool` |
 | 画像の `mime_type` が対応する種類でない | `Unsupported image type from tool: <mime_type>` |
 | 画像の合計が `config.ai.tool_image_max_bytes` を超える | `Image content too large from tool: <合計> bytes (limit <上限>)` |
+| `ToolResult.meta` が dict でない（JSON 安全化の後） | `Unexpected meta from tool: <型名>` |
 
 dict の結果は `structuredContent` と、`json.dumps(result, indent=2)` の text 1 つ
 になる（`config.ai.tool_result_text = "compact"` のときは、空白なしで文字をそのまま
 書いた text。[結果の text の書き方](#結果の-text-の書き方)）。tool のハンドラは、今までどおり検証済みの引数 dict を受け取る。
 `ToolResult` の結果は、`structured` がその dict と同じ扱いになり、text のあとに画像が
-続く（`caption` のある画像は、その text、画像の順）。
+続く（`caption` のある画像は、その text、画像の順）。`meta` は結果の `_meta` になる
+（[画面を出す](#画面を出すmcp-apps)）。
 
 fast-domain の checkout で開発・テストする場合は、素の `uv sync` や
 `uv sync --extra ai` ではなく `uv sync --all-extras --dev` を使います
@@ -486,6 +543,9 @@ fast-domain の checkout で開発・テストする場合は、素の `uv sync`
   持つこと、compact の text は `tests/unit_tests/ai/test_server_settings.py`。案内が両方の
   経路で届くことと compact の text が両方の経路で同じことは `test_modern_protocol.py`、
   不正な設定で何も登録せずに起動が失敗することは `test_ai_mount.py`、stdio は `test_stdio.py`。
+- 画面（MCP Apps）: 資源の登録、一覧と中身、知らない URI と読む関数の失敗、tool と結果の
+  `meta`、資源がないときに何も出さないことは `tests/unit_tests/ai/test_server_ui.py`。
+  2 つの経路で同じことは `test_modern_protocol.py`、stdio は `test_stdio.py`。
 - 外部 token の検証: 設定の検証と token の検証は `tests/unit_tests/ai/test_external_auth.py`、
   拒否理由の分類（ログ専用）は `test_external_auth_details.py`。拒否ログの行は
   `tests/integration_tests/ai/test_external_auth_logging.py`。

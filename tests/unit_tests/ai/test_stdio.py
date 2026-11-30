@@ -292,3 +292,47 @@ async def test_memory_transport_hands_out_the_configured_instructions(monkeypatc
             task_group.cancel_scope.cancel()
 
     assert initialized.instructions == "Answer from the tools only."
+
+
+async def test_memory_transport_lists_and_reads_a_view():
+    from fast_domain.ai.registry import MCP_APP_MIME_TYPE, mcp_resource
+
+    @mcp_resource(
+        "ui://example/photo.html",
+        name="photo_view",
+        mime_type=MCP_APP_MIME_TYPE,
+        meta={"ui": {"prefersBorder": False}},
+    )
+    def photo_view():
+        return "<p>photo</p>"
+
+    server = build_mcp_server()
+
+    async with create_client_server_memory_streams() as (
+        client_streams,
+        server_streams,
+    ):
+        async with anyio.create_task_group() as task_group:
+            task_group.start_soon(
+                server.run,
+                server_streams[0],
+                server_streams[1],
+                server.create_initialization_options(),
+            )
+            async with ClientSession(client_streams[0], client_streams[1]) as session:
+                initialized = await session.initialize()
+                listed = await session.list_resources()
+                read = await session.read_resource("ui://example/photo.html")
+
+            task_group.cancel_scope.cancel()
+
+    assert initialized.capabilities.resources is not None
+    assert [str(resource.uri) for resource in listed.resources] == [
+        "ui://example/photo.html"
+    ]
+    [content] = read.contents
+    assert (content.text, content.mime_type, content.meta) == (
+        "<p>photo</p>",
+        MCP_APP_MIME_TYPE,
+        {"ui": {"prefersBorder": False}},
+    )

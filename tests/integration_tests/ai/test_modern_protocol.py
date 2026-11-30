@@ -136,6 +136,8 @@ class McpSession:
         headers = {"MCP-Protocol-Version": version, "Mcp-Method": method}
         if method == "tools/call":
             headers["Mcp-Name"] = body["params"]["name"]
+        if method == "resources/read":
+            headers["Mcp-Name"] = body["params"]["uri"]
         headers.update(extra_headers or {})
         return self.post(body, headers, path=path)
 
@@ -544,3 +546,104 @@ def test_the_compact_text_is_the_same_on_both_paths(mcp, monkeypatch):
     }
     assert _call_result(modern) == expected
     assert _call_result(legacy) == expected
+
+
+# --- views (MCP Apps) --------------------------------------------------------------
+
+_VIEW = "ui://example/photo-1.html"
+_VIEW_META = {"ui": {"prefersBorder": False, "csp": {"connectDomains": []}}}
+
+
+def _photo(arguments):
+    return registry.ToolResult(
+        structured={"found": True},
+        meta={"image": {"data": "bWFkZS11cA==", "mimeType": "image/jpeg"}},
+    )
+
+
+@pytest.fixture
+def view(tools):
+    """A view and the tool that names it, registered before the app starts."""
+    registry.register_resource(
+        registry.ResourceDefinition(
+            uri=_VIEW,
+            name="photo_view",
+            mime_type=registry.MCP_APP_MIME_TYPE,
+            read=lambda: "<p>photo</p>",
+            meta=_VIEW_META,
+        )
+    )
+    registry.register_tool(
+        registry.ToolDefinition(
+            name="photo_tool",
+            description="Photo.",
+            input_schema={"type": "object", "properties": {}},
+            handler=_photo,
+            meta={"ui": {"resourceUri": _VIEW}},
+        )
+    )
+
+
+def test_without_resources_no_resources_are_offered_and_no_tool_has_meta(mcp):
+    discover = mcp.modern("server/discover")
+    listing = mcp.modern("tools/list")
+
+    assert "resources" not in discover.json()["result"]["capabilities"]
+    assert all("_meta" not in tool for tool in listing.json()["result"]["tools"])
+
+
+def test_a_tool_that_names_a_view_is_listed_with_its_meta(view, mcp):
+    listing = mcp.modern("tools/list")
+
+    tools = {tool["name"]: tool for tool in listing.json()["result"]["tools"]}
+    assert tools["photo_tool"]["_meta"] == {"ui": {"resourceUri": _VIEW}}
+    assert "_meta" not in tools["echo_tool"]
+
+
+def test_a_view_is_listed_and_read_the_same_on_both_paths(view, mcp):
+    for listing in (mcp.modern("resources/list"), mcp.legacy("resources/list")):
+        assert listing.status_code == 200
+        assert listing.json()["result"]["resources"] == [
+            {
+                "uri": _VIEW,
+                "name": "photo_view",
+                "mimeType": "text/html;profile=mcp-app",
+                "_meta": _VIEW_META,
+            }
+        ]
+    for read in (
+        mcp.modern("resources/read", {"uri": _VIEW}),
+        mcp.legacy("resources/read", {"uri": _VIEW}),
+    ):
+        assert read.status_code == 200
+        assert read.json()["result"]["contents"] == [
+            {
+                "uri": _VIEW,
+                "mimeType": "text/html;profile=mcp-app",
+                "_meta": _VIEW_META,
+                "text": "<p>photo</p>",
+            }
+        ]
+
+
+def test_an_unknown_view_is_an_error_on_both_paths(view, mcp):
+    for read in (
+        mcp.modern("resources/read", {"uri": "ui://example/missing.html"}),
+        mcp.legacy("resources/read", {"uri": "ui://example/missing.html"}),
+    ):
+        error = read.json()["error"]
+        assert error["code"] == -32602
+        assert error["message"] == "Unknown resource: ui://example/missing.html"
+
+
+def test_the_meta_of_a_result_reaches_the_client_on_both_paths(view, mcp):
+    params = _call_params("photo_tool", {})
+
+    for call in (mcp.modern("tools/call", params), mcp.legacy("tools/call", params)):
+        result = call.json()["result"]
+        # The 2026-07-28 path adds the SDK's own serverInfo next to the tool's keys.
+        assert result["_meta"]["image"] == {
+            "data": "bWFkZS11cA==",
+            "mimeType": "image/jpeg",
+        }
+        assert result["structuredContent"] == {"found": True}

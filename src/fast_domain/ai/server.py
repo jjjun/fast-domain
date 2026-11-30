@@ -24,16 +24,21 @@ import mcp.types as mcp_types
 from mcp.server.context import ServerRequestContext
 from mcp.server.lowlevel import Server
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
+from mcp.shared.exceptions import MCPError
 
+from fast_domain import get_fast_domain_logger
 from fast_domain.ai.config import TOOL_RESULT_TEXT_COMPACT
 from fast_domain.ai.registry import (
     ToolImage,
     ToolResult,
+    get_registered_resources,
     get_registered_tools,
+    get_resource,
     get_tool,
 )
 
 MCP_SERVER_NAME = "fast-domain-ai"
+_logger = get_fast_domain_logger(__name__)
 
 # The images a tool may return (ToolImage.mime_type).
 TOOL_IMAGE_MIME_TYPES = frozenset({"image/jpeg", "image/png", "image/gif", "image/webp"})
@@ -148,6 +153,7 @@ async def _list_tools(
                 name=definition.name,
                 description=definition.description,
                 input_schema=definition.input_schema,
+                _meta=definition.meta,
             )
             for definition in get_registered_tools()
         ]
@@ -165,9 +171,10 @@ async def _call_tool(
     registry contract ("a tool handler receives the validated argument dict")
     and the error texts the same as the 1.x SDK produced.
 
-    A handler returns a dict, or a ``ToolResult`` when it also returns images:
-    its dict is answered exactly as a dict result is, and the images follow the
-    JSON text (``_image_contents``).
+    A handler returns a dict, or a ``ToolResult`` when it also returns images
+    or meta: its dict is answered exactly as a dict result is, the images follow
+    the JSON text (``_image_contents``), and its meta (made JSON-safe) is the
+    result's ``_meta``.
     """
     definition = get_tool(params.name)
     if definition is None:
@@ -189,9 +196,11 @@ async def _call_tool(
             # Offload sync handlers (blocking DB work) to a worker thread.
             result = await anyio.to_thread.run_sync(handler, arguments)
         images: Any = ()
+        meta: Any = None
         if isinstance(result, ToolResult):
-            result, images = result.structured, result.images
+            result, images, meta = result.structured, result.images, result.meta
         result = _to_json_safe(result)
+        meta = None if meta is None else _to_json_safe(meta)
     except Exception as exc:
         return _error_result(str(exc))
 
@@ -199,6 +208,8 @@ async def _call_tool(
         return _error_result(
             f"Unexpected return type from tool: {type(result).__name__}"
         )
+    if meta is not None and not isinstance(meta, dict):
+        return _error_result(f"Unexpected meta from tool: {type(meta).__name__}")
     try:
         image_contents = _image_contents(images)
     except _ImageRefused as exc:
@@ -210,21 +221,89 @@ async def _call_tool(
         ],
         structured_content=result,
         is_error=False,
+        _meta=meta,
     )
+
+
+async def _list_resources(
+    ctx: ServerRequestContext[Any],
+    params: mcp_types.PaginatedRequestParams | None,
+) -> mcp_types.ListResourcesResult:
+    """Answer ``resources/list`` with every registered resource on one page."""
+    return mcp_types.ListResourcesResult(
+        resources=[
+            mcp_types.Resource(
+                uri=definition.uri,
+                name=definition.name,
+                title=definition.title,
+                description=definition.description,
+                mime_type=definition.mime_type,
+                _meta=definition.meta,
+            )
+            for definition in get_registered_resources()
+        ]
+    )
+
+
+async def _read_resource(
+    ctx: ServerRequestContext[Any],
+    params: mcp_types.ReadResourceRequestParams,
+) -> mcp_types.ReadResourceResult:
+    """Answer ``resources/read`` from the live resource registry.
+
+    The content carries the resource's MIME type and ``meta``, as in the
+    listing. An unknown URI is an invalid-params error; a reader that fails or
+    returns neither text nor bytes is an internal error whose message names
+    only the URI (the exception goes to the log).
+    """
+    uri = str(params.uri)
+    definition = get_resource(uri)
+    if definition is None:
+        raise MCPError(code=mcp_types.INVALID_PARAMS, message=f"Unknown resource: {uri}")
+    try:
+        content = definition.read()
+        if inspect.isawaitable(content):
+            content = await content
+    except Exception:
+        _logger.exception("MCP resource reader failed: %s", uri)
+        content = None
+    if isinstance(content, str):
+        contents = mcp_types.TextResourceContents(
+            uri=uri, text=content, mime_type=definition.mime_type, _meta=definition.meta
+        )
+    elif isinstance(content, (bytes, bytearray)):
+        contents = mcp_types.BlobResourceContents(
+            uri=uri,
+            blob=base64.b64encode(bytes(content)).decode("ascii"),
+            mime_type=definition.mime_type,
+            _meta=definition.meta,
+        )
+    else:
+        raise MCPError(
+            code=mcp_types.INTERNAL_ERROR, message=f"Failed to read resource: {uri}"
+        )
+    return mcp_types.ReadResourceResult(contents=[contents])
 
 
 def build_mcp_server() -> Server:
     """Build a low-level MCP server whose handlers read the live tool registry.
 
     It carries ``config.ai.instructions`` (None by default: no instructions).
+    It answers ``resources/list`` and ``resources/read`` only when resources
+    are registered when it is built (the ai feature registers them with the
+    tools, before it builds the server); without them it offers no resources,
+    as before.
     """
     from fast_domain.config import config
 
+    resources = bool(get_registered_resources())
     return Server(
         MCP_SERVER_NAME,
         instructions=config.ai.instructions,
         on_list_tools=_list_tools,
         on_call_tool=_call_tool,
+        on_list_resources=_list_resources if resources else None,
+        on_read_resource=_read_resource if resources else None,
     )
 
 

@@ -764,7 +764,10 @@ def isolated_registry():
     from fast_domain.ai import registry
 
     saved = dict(registry._REGISTRY)
+    saved_resources = dict(registry._RESOURCES)
     registry.clear_registry()
     yield
     registry._REGISTRY.clear()
     registry._REGISTRY.update(saved)
+    registry._RESOURCES.clear()
+    registry._RESOURCES.update(saved_resources)
