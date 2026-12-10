@@ -85,6 +85,7 @@ fast_domain/ai/
 │   ├── mount_validation.py # `config.ai.mounts` の検証（設定だけを見る純粋な関数。起動時の `validate_mounts` と `ai.doctor` の `mount_problems`）
 │   ├── mounts.py        # 追加 mount の factory の呼び出しと、既定 mount と共通の登録・起動
 │   ├── protected_resource.py # RFC 9728 metadata route と WWW-Authenticate の組み立て
+│   ├── responses.py     # ガードの拒否と停止中の mount の 503 が共有する JSON 応答の送信
 │   └── transport_log.py # MCP transport が返した 4xx の理由をログに 1 行出す
 ├── ops/
 │   └── doctor/          # `ai.doctor` の診断（読み取り専用）
@@ -560,6 +561,8 @@ fast-domain の checkout で開発・テストする場合は、素の `uv sync`
   `tests/unit_tests/ai/test_mounts.py`。mount 間の壁、`accept_admin_tokens`、起動と停止（503）は
   `tests/integration_tests/ai/test_extra_mounts.py`（factory は
   `tests/fixtures/ai_mount_factories.py`）。
+- ガードの拒否と停止中の mount の 503 の応答（status、header、body のバイト列）:
+  `tests/unit_tests/ai/test_responses.py`。
 - transport の 4xx ログ: helper 単体は `tests/unit_tests/ai/test_transport_log.py`、mount 経由は
   `tests/integration_tests/ai/test_transport_error_logging.py`。
 - `ai.doctor`: 設定・IdP metadata・route の検査（HTTP は mock）は

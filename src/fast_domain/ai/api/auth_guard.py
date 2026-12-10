@@ -16,8 +16,6 @@ Before the guard calls the mounted app it stores the authenticated caller in
 
 from __future__ import annotations
 
-import json
-
 from fast_domain.ai.api import transport_log
 from fast_domain.ai.api.guard_log import log_info, loggable
 from fast_domain.ai.api.protected_resource import (
@@ -25,6 +23,7 @@ from fast_domain.ai.api.protected_resource import (
     insufficient_scope_challenge,
     invalid_token_challenge,
 )
+from fast_domain.ai.api.responses import send_detail
 from fast_domain.ai.config import McpExternalAuthConfig
 from fast_domain.ai.principal import (
     DEFAULT_MOUNT_NAME,
@@ -74,7 +73,7 @@ class AuthGuardASGIApp:
         from fast_domain.config import config
 
         if not config.auth.enable:
-            await _send_error(send, 503, "Authentication is unavailable")
+            await send_detail(send, 503, "Authentication is unavailable")
             return
 
         principal = await self._authenticate(scope, receive, send)
@@ -112,7 +111,7 @@ class AuthGuardASGIApp:
             # The constructor guarantees ``external_auth`` here.
             if bearer is not None:
                 _log_unrouted_bearer(bearer, self.mount_name, admin_accepted=False)
-            await _send_error(
+            await send_detail(
                 send,
                 401,
                 "Authentication required",
@@ -141,7 +140,7 @@ class AuthGuardASGIApp:
                 www_authenticate = challenge(self.external_auth)
                 if bearer is not None:
                     _log_unrouted_bearer(bearer, self.mount_name)
-            await _send_error(
+            await send_detail(
                 send, exc.status_code, str(exc.detail), www_authenticate
             )
             return None
@@ -173,23 +172,23 @@ class AuthGuardASGIApp:
         except ExternalAuthError as exc:
             _log_rejection(exc, external_auth, self.mount_name)
             if isinstance(exc, InvalidExternalTokenError):
-                await _send_error(
+                await send_detail(
                     send,
                     401,
                     "Invalid access token",
                     invalid_token_challenge(external_auth),
                 )
             elif isinstance(exc, SubjectNotAllowedError):
-                await _send_error(send, 403, "Subject is not allowed")
+                await send_detail(send, 403, "Subject is not allowed")
             elif isinstance(exc, InsufficientScopeError):
-                await _send_error(
+                await send_detail(
                     send,
                     403,
                     "Insufficient scope",
                     insufficient_scope_challenge(external_auth),
                 )
             elif isinstance(exc, VerificationUnavailableError):
-                await _send_error(send, 503, "Token verification is unavailable")
+                await send_detail(send, 503, "Token verification is unavailable")
             else:
                 raise
             return None
@@ -306,23 +305,3 @@ def _bearer_token(request) -> str | None:
     if header and header.lower().startswith("bearer "):
         return header[len("bearer ") :].strip() or None
     return None
-
-
-async def _send_error(
-    send, status_code: int, detail: str, www_authenticate: str | None = None
-) -> None:
-    body = json.dumps({"detail": detail}).encode()
-    headers = [
-        (b"content-type", b"application/json"),
-        (b"content-length", str(len(body)).encode()),
-    ]
-    if www_authenticate is not None:
-        headers.append((b"www-authenticate", www_authenticate.encode()))
-    await send(
-        {
-            "type": "http.response.start",
-            "status": status_code,
-            "headers": headers,
-        }
-    )
-    await send({"type": "http.response.body", "body": body})

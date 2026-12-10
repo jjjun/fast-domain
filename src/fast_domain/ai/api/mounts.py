@@ -9,7 +9,10 @@ lifespans.
 
 The default mount shares the registration (``register_mount``) and the start
 (``start_mount``) with the extra mounts. Only its factory
-(``server.create_default_mount``) and the arguments of its guard differ.
+(``server.create_default_mount``) and the arguments of its guard differ. The
+package ``__init__`` calls that factory, so this module does not import
+``fast_domain.ai.server``; the ``503`` of a mount that is not running is sent
+with ``responses.send_json``.
 """
 
 from __future__ import annotations
@@ -23,10 +26,14 @@ from fast_domain import get_fast_domain_logger
 from fast_domain.ai.api.auth_guard import AuthGuardASGIApp
 from fast_domain.ai.api.mount_validation import split_factory
 from fast_domain.ai.api.protected_resource import register_metadata_route
+from fast_domain.ai.api.responses import send_json
 from fast_domain.ai.config import McpExternalAuthConfig, McpMount
-from fast_domain.ai.server import send_unavailable
 
 logger = get_fast_domain_logger(__name__)
+
+# The body of the 503 of a stopped mount, kept byte for byte: unlike the bodies
+# of ``responses.send_detail`` it has no space after the colon.
+_NOT_RUNNING_BODY = b'{"detail":"MCP server is not running"}'
 
 
 class MountSlot:
@@ -46,7 +53,7 @@ class MountSlot:
     async def __call__(self, scope, receive, send) -> None:
         app = self.app
         if app is None:
-            await send_unavailable(send)
+            await send_json(send, 503, _NOT_RUNNING_BODY)
             return
         await app(scope, receive, send)
 

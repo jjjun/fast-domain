@@ -4,8 +4,9 @@ Only this module and ``stdio.py`` (the SDK's stdio transport) depend on the
 ``mcp`` library. It bridges the library-agnostic tool registry (``registry.py``)
 to a low-level MCP ``Server`` and builds the in-process streamable HTTP ASGI app
 and lifespan of the default mount (``create_default_mount``). The mount is
-registered and started like an extra mount by ``fast_domain.ai.api.mounts``;
-this module keeps no state between application starts.
+registered and started like an extra mount by ``fast_domain.ai.api.mounts``,
+which also answers ``503`` while its lifespan is not running; this module keeps
+no state between application starts and sends no HTTP responses of its own.
 """
 
 from __future__ import annotations
@@ -325,18 +326,3 @@ def create_default_mount() -> tuple[Any, contextlib.AbstractAsyncContextManager[
     """
     manager = _create_session_manager()
     return manager.handle_request, manager.run()
-
-
-async def send_unavailable(send) -> None:
-    body = b'{"detail":"MCP server is not running"}'
-    await send(
-        {
-            "type": "http.response.start",
-            "status": 503,
-            "headers": [
-                (b"content-type", b"application/json"),
-                (b"content-length", str(len(body)).encode()),
-            ],
-        }
-    )
-    await send({"type": "http.response.body", "body": body})
