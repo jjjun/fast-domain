@@ -20,23 +20,14 @@ import pytest
 # checkout without the extra.
 pytest.importorskip("mcp")
 
-import mcp.types as mcp_types
-
 from fast_domain.ai.api import validate_server_settings
 from fast_domain.ai.config import AiConfig, server_settings_problems
 from fast_domain.ai.registry import ToolImage, ToolResult, mcp_tool
 from fast_domain.ai.server import build_mcp_server
 from fast_domain.config import config
+from tests.fixtures.ai_server import NO_ARGUMENTS, call
 
 pytestmark = pytest.mark.usefixtures("isolated_registry")
-
-_NO_ARGUMENTS = {"type": "object", "properties": {}}
-
-
-async def _call(name):
-    params = mcp_types.CallToolRequestParams(name=name, arguments={})
-    entry = build_mcp_server().get_request_handler("tools/call")
-    return await entry.handler(None, params)
 
 
 def test_the_defaults_change_nothing():
@@ -114,11 +105,11 @@ def test_validate_server_settings_accepts_the_defaults_and_the_choices():
 
 
 async def test_the_text_of_a_dict_result_is_indented_ascii_by_default():
-    @mcp_tool(name="dict_tool", description="Dict.", input_schema=_NO_ARGUMENTS)
+    @mcp_tool(name="dict_tool", description="Dict.", input_schema=NO_ARGUMENTS)
     def dict_tool(arguments):
         return {"name": "あ", "items": [1, 2]}
 
-    result = await _call("dict_tool")
+    result = await call("dict_tool", {})
 
     [text] = result.content
     assert text.text == json.dumps({"name": "あ", "items": [1, 2]}, indent=2)
@@ -128,11 +119,11 @@ async def test_the_text_of_a_dict_result_is_indented_ascii_by_default():
 async def test_the_compact_text_has_no_indent_and_keeps_characters(monkeypatch):
     monkeypatch.setattr(config.ai, "tool_result_text", "compact")
 
-    @mcp_tool(name="dict_tool", description="Dict.", input_schema=_NO_ARGUMENTS)
+    @mcp_tool(name="dict_tool", description="Dict.", input_schema=NO_ARGUMENTS)
     def dict_tool(arguments):
         return {"name": "あ", "items": [1, 2]}
 
-    result = await _call("dict_tool")
+    result = await call("dict_tool", {})
 
     [text] = result.content
     assert text.text == '{"name":"あ","items":[1,2]}'
@@ -144,14 +135,14 @@ async def test_the_compact_text_has_no_indent_and_keeps_characters(monkeypatch):
 async def test_the_compact_text_is_followed_by_the_images_as_before(monkeypatch):
     monkeypatch.setattr(config.ai, "tool_result_text", "compact")
 
-    @mcp_tool(name="image_tool", description="Image.", input_schema=_NO_ARGUMENTS)
+    @mcp_tool(name="image_tool", description="Image.", input_schema=NO_ARGUMENTS)
     def image_tool(arguments):
         return ToolResult(
             structured={"count": 1},
             images=(ToolImage(data=b"made-up png", mime_type="image/png"),),
         )
 
-    result = await _call("image_tool")
+    result = await call("image_tool", {})
 
     text, image = result.content
     assert text.text == '{"count":1}'
@@ -161,11 +152,11 @@ async def test_the_compact_text_is_followed_by_the_images_as_before(monkeypatch)
 async def test_error_texts_do_not_depend_on_the_choice(monkeypatch):
     monkeypatch.setattr(config.ai, "tool_result_text", "compact")
 
-    @mcp_tool(name="odd_tool", description="Odd.", input_schema=_NO_ARGUMENTS)
+    @mcp_tool(name="odd_tool", description="Odd.", input_schema=NO_ARGUMENTS)
     def odd_tool(arguments):
         return [1, 2]
 
-    result = await _call("odd_tool")
+    result = await call("odd_tool", {})
 
     [text] = result.content
     assert result.is_error is True

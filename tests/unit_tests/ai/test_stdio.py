@@ -20,6 +20,7 @@ from fast_domain.ai.api import register_ai_tools
 from fast_domain.ai.registry import mcp_tool
 from fast_domain.ai.server import build_mcp_server
 from fast_domain.config import config
+from tests.fixtures.ai_server import connected_session, patch_run_sync_inline
 
 pytestmark = pytest.mark.usefixtures("isolated_registry")
 
@@ -29,22 +30,8 @@ async def test_memory_transport_lists_builtin_task_log_tools():
     reload(import_module("fast_domain.ai.tools.task_logs"))
     server = build_mcp_server()
 
-    async with create_client_server_memory_streams() as (
-        client_streams,
-        server_streams,
-    ):
-        async with anyio.create_task_group() as task_group:
-            task_group.start_soon(
-                server.run,
-                server_streams[0],
-                server_streams[1],
-                server.create_initialization_options(),
-            )
-            async with ClientSession(client_streams[0], client_streams[1]) as session:
-                await session.initialize()
-                result = await session.list_tools()
-
-            task_group.cancel_scope.cancel()
+    async with connected_session(server) as (session, _):
+        result = await session.list_tools()
 
     names = {tool.name for tool in result.tools}
     assert {
@@ -56,13 +43,7 @@ async def test_memory_transport_lists_builtin_task_log_tools():
 
 
 async def test_memory_transport_calls_registered_sync_tool(monkeypatch):
-    async def run_sync_inline(func, *args, **kwargs):
-        return func(*args)
-
-    monkeypatch.setattr(
-        "fast_domain.ai.server.anyio.to_thread.run_sync",
-        run_sync_inline,
-    )
+    patch_run_sync_inline(monkeypatch)
 
     @mcp_tool(
         name="fake_sync_tool",
@@ -78,22 +59,8 @@ async def test_memory_transport_calls_registered_sync_tool(monkeypatch):
 
     server = build_mcp_server()
 
-    async with create_client_server_memory_streams() as (
-        client_streams,
-        server_streams,
-    ):
-        async with anyio.create_task_group() as task_group:
-            task_group.start_soon(
-                server.run,
-                server_streams[0],
-                server_streams[1],
-                server.create_initialization_options(),
-            )
-            async with ClientSession(client_streams[0], client_streams[1]) as session:
-                await session.initialize()
-                result = await session.call_tool("fake_sync_tool", {"value": 1})
-
-            task_group.cancel_scope.cancel()
+    async with connected_session(server) as (session, _):
+        result = await session.call_tool("fake_sync_tool", {"value": 1})
 
     assert result.is_error is False
     assert result.structured_content == {"ok": True, "arguments": {"value": 1}}
@@ -101,13 +68,7 @@ async def test_memory_transport_calls_registered_sync_tool(monkeypatch):
 
 
 async def test_memory_transport_serializes_datetime_tool_result(monkeypatch):
-    async def run_sync_inline(func, *args, **kwargs):
-        return func(*args)
-
-    monkeypatch.setattr(
-        "fast_domain.ai.server.anyio.to_thread.run_sync",
-        run_sync_inline,
-    )
+    patch_run_sync_inline(monkeypatch)
 
     from datetime import datetime, timezone
 
@@ -123,22 +84,8 @@ async def test_memory_transport_serializes_datetime_tool_result(monkeypatch):
 
     server = build_mcp_server()
 
-    async with create_client_server_memory_streams() as (
-        client_streams,
-        server_streams,
-    ):
-        async with anyio.create_task_group() as task_group:
-            task_group.start_soon(
-                server.run,
-                server_streams[0],
-                server_streams[1],
-                server.create_initialization_options(),
-            )
-            async with ClientSession(client_streams[0], client_streams[1]) as session:
-                await session.initialize()
-                result = await session.call_tool("datetime_tool", {})
-
-            task_group.cancel_scope.cancel()
+    async with connected_session(server) as (session, _):
+        result = await session.call_tool("datetime_tool", {})
 
     assert result.is_error is False
     payload = json.loads(result.content[0].text)
@@ -229,22 +176,8 @@ async def test_memory_transport_returns_the_images_of_a_tool_result():
 
     server = build_mcp_server()
 
-    async with create_client_server_memory_streams() as (
-        client_streams,
-        server_streams,
-    ):
-        async with anyio.create_task_group() as task_group:
-            task_group.start_soon(
-                server.run,
-                server_streams[0],
-                server_streams[1],
-                server.create_initialization_options(),
-            )
-            async with ClientSession(client_streams[0], client_streams[1]) as session:
-                await session.initialize()
-                result = await session.call_tool("image_probe_tool", {})
-
-            task_group.cancel_scope.cancel()
+    async with connected_session(server) as (session, _):
+        result = await session.call_tool("image_probe_tool", {})
 
     assert result.is_error is False
     assert result.structured_content == {"count": 1}
@@ -281,21 +214,8 @@ async def test_memory_transport_hands_out_the_configured_instructions(monkeypatc
     monkeypatch.setattr(config.ai, "instructions", "Answer from the tools only.")
     server = build_mcp_server()
 
-    async with create_client_server_memory_streams() as (
-        client_streams,
-        server_streams,
-    ):
-        async with anyio.create_task_group() as task_group:
-            task_group.start_soon(
-                server.run,
-                server_streams[0],
-                server_streams[1],
-                server.create_initialization_options(),
-            )
-            async with ClientSession(client_streams[0], client_streams[1]) as session:
-                initialized = await session.initialize()
-
-            task_group.cancel_scope.cancel()
+    async with connected_session(server) as (_, initialized):
+        pass
 
     assert initialized.instructions == "Answer from the tools only."
 
@@ -314,23 +234,9 @@ async def test_memory_transport_lists_and_reads_a_view():
 
     server = build_mcp_server()
 
-    async with create_client_server_memory_streams() as (
-        client_streams,
-        server_streams,
-    ):
-        async with anyio.create_task_group() as task_group:
-            task_group.start_soon(
-                server.run,
-                server_streams[0],
-                server_streams[1],
-                server.create_initialization_options(),
-            )
-            async with ClientSession(client_streams[0], client_streams[1]) as session:
-                initialized = await session.initialize()
-                listed = await session.list_resources()
-                read = await session.read_resource("ui://example/photo.html")
-
-            task_group.cancel_scope.cancel()
+    async with connected_session(server) as (session, initialized):
+        listed = await session.list_resources()
+        read = await session.read_resource("ui://example/photo.html")
 
     assert initialized.capabilities.resources is not None
     assert [str(resource.uri) for resource in listed.resources] == [

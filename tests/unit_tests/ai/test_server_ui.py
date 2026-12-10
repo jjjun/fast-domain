@@ -33,17 +33,12 @@ from fast_domain.ai.registry import (
     mcp_tool,
 )
 from fast_domain.ai.server import build_mcp_server
+from tests.fixtures.ai_server import NO_ARGUMENTS, call, request
 
 pytestmark = pytest.mark.usefixtures("isolated_registry")
 
-_NO_ARGUMENTS = {"type": "object", "properties": {}}
 _VIEW = "ui://example/photo-1.html"
 _VIEW_META = {"ui": {"prefersBorder": False, "csp": {"connectDomains": []}}}
-
-
-async def _request(method, params=None):
-    entry = build_mcp_server().get_request_handler(method)
-    return await entry.handler(None, params)
 
 
 def _register_view(html="<p>photo</p>", meta=_VIEW_META):
@@ -83,7 +78,7 @@ def test_a_tool_keeps_its_meta():
     @mcp_tool(
         name="photo_tool",
         description="Photo.",
-        input_schema=_NO_ARGUMENTS,
+        input_schema=NO_ARGUMENTS,
         meta={"ui": {"resourceUri": _VIEW}},
     )
     def photo_tool(arguments):
@@ -106,11 +101,11 @@ def test_a_server_without_resources_does_not_offer_them():
 
 
 async def test_a_tool_without_meta_is_listed_without_meta():
-    @mcp_tool(name="plain_tool", description="Plain.", input_schema=_NO_ARGUMENTS)
+    @mcp_tool(name="plain_tool", description="Plain.", input_schema=NO_ARGUMENTS)
     def plain_tool(arguments):
         return {}
 
-    listed = await _request("tools/list")
+    listed = await request("tools/list")
 
     [tool] = listed.tools
     assert tool.meta is None
@@ -123,7 +118,7 @@ async def test_a_tool_without_meta_is_listed_without_meta():
 async def test_registered_resources_are_listed_with_their_meta():
     _register_view()
 
-    listed = await _request("resources/list")
+    listed = await request("resources/list")
 
     [resource] = listed.resources
     assert str(resource.uri) == _VIEW
@@ -139,7 +134,7 @@ async def test_registered_resources_are_listed_with_their_meta():
 async def test_a_resource_is_read_as_text_with_its_type_and_meta():
     _register_view("<p>あ</p>")
 
-    read = await _request(
+    read = await request(
         "resources/read", mcp_types.ReadResourceRequestParams(uri=_VIEW)
     )
 
@@ -158,7 +153,7 @@ async def test_a_resource_of_bytes_is_read_as_a_blob():
     def icon():
         return b"made-up png"
 
-    read = await _request(
+    read = await request(
         "resources/read",
         mcp_types.ReadResourceRequestParams(uri="ui://example/icon.png"),
     )
@@ -174,7 +169,7 @@ async def test_an_async_resource_is_awaited():
     async def late():
         return "<p>late</p>"
 
-    read = await _request(
+    read = await request(
         "resources/read",
         mcp_types.ReadResourceRequestParams(uri="ui://example/late.html"),
     )
@@ -186,7 +181,7 @@ async def test_an_unknown_resource_is_an_invalid_params_error():
     _register_view()
 
     with pytest.raises(MCPError) as caught:
-        await _request(
+        await request(
             "resources/read",
             mcp_types.ReadResourceRequestParams(uri="ui://example/missing.html"),
         )
@@ -201,7 +196,7 @@ async def test_a_resource_that_fails_is_an_internal_error_without_its_text():
         raise RuntimeError("secret value 12345")
 
     with pytest.raises(MCPError) as caught:
-        await _request(
+        await request(
             "resources/read",
             mcp_types.ReadResourceRequestParams(uri="ui://example/broken.html"),
         )
@@ -218,7 +213,7 @@ async def test_a_resource_that_is_not_text_or_bytes_is_an_internal_error(content
         return content
 
     with pytest.raises(MCPError) as caught:
-        await _request(
+        await request(
             "resources/read",
             mcp_types.ReadResourceRequestParams(uri="ui://example/odd.html"),
         )
@@ -233,13 +228,13 @@ async def test_a_tool_is_listed_with_its_meta():
     @mcp_tool(
         name="photo_tool",
         description="Photo.",
-        input_schema=_NO_ARGUMENTS,
+        input_schema=NO_ARGUMENTS,
         meta={"ui": {"resourceUri": _VIEW}},
     )
     def photo_tool(arguments):
         return {}
 
-    listed = await _request("tools/list")
+    listed = await request("tools/list")
 
     [tool] = listed.tools
     assert tool.meta == {"ui": {"resourceUri": _VIEW}}
@@ -251,7 +246,7 @@ async def test_a_tool_is_listed_with_its_meta():
 async def test_the_meta_of_a_tool_result_reaches_the_result_made_json_safe():
     moment = datetime(2026, 6, 11, 9, 30, tzinfo=timezone.utc)
 
-    @mcp_tool(name="photo_tool", description="Photo.", input_schema=_NO_ARGUMENTS)
+    @mcp_tool(name="photo_tool", description="Photo.", input_schema=NO_ARGUMENTS)
     def photo_tool(arguments):
         return ToolResult(
             structured={"found": True},
@@ -259,9 +254,7 @@ async def test_the_meta_of_a_tool_result_reaches_the_result_made_json_safe():
             meta={"image": {"data": "bWFkZS11cA==", "taken_at": moment}},
         )
 
-    result = await _request(
-        "tools/call", mcp_types.CallToolRequestParams(name="photo_tool", arguments={})
-    )
+    result = await call("photo_tool", {})
 
     assert result.is_error is False
     assert result.meta == {
@@ -274,26 +267,22 @@ async def test_the_meta_of_a_tool_result_reaches_the_result_made_json_safe():
 
 
 async def test_a_dict_result_and_a_tool_result_without_meta_carry_no_meta():
-    @mcp_tool(name="plain_tool", description="Plain.", input_schema=_NO_ARGUMENTS)
+    @mcp_tool(name="plain_tool", description="Plain.", input_schema=NO_ARGUMENTS)
     def plain_tool(arguments):
         return ToolResult(structured={"ok": True})
 
-    result = await _request(
-        "tools/call", mcp_types.CallToolRequestParams(name="plain_tool", arguments={})
-    )
+    result = await call("plain_tool", {})
 
     assert result.meta is None
 
 
 @pytest.mark.parametrize("meta", [[1, 2], "text", 7])
 async def test_meta_that_is_not_a_dict_is_an_error_result(meta):
-    @mcp_tool(name="odd_tool", description="Odd.", input_schema=_NO_ARGUMENTS)
+    @mcp_tool(name="odd_tool", description="Odd.", input_schema=NO_ARGUMENTS)
     def odd_tool(arguments):
         return ToolResult(structured={}, meta=meta)
 
-    result = await _request(
-        "tools/call", mcp_types.CallToolRequestParams(name="odd_tool", arguments={})
-    )
+    result = await call("odd_tool", {})
 
     assert result.is_error is True
     assert result.content[0].text == (

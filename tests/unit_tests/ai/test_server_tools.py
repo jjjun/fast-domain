@@ -24,6 +24,7 @@ import mcp.types as mcp_types
 
 from fast_domain.ai.registry import ToolImage, ToolResult, mcp_tool
 from fast_domain.ai.server import MCP_SERVER_NAME, build_mcp_server
+from tests.fixtures.ai_server import NO_ARGUMENTS, call, request
 
 pytestmark = pytest.mark.usefixtures("isolated_registry")
 
@@ -33,12 +34,6 @@ _OBJECT_SCHEMA = {
     "required": ["value"],
     "additionalProperties": False,
 }
-
-
-async def _call(name, arguments=None):
-    params = mcp_types.CallToolRequestParams(name=name, arguments=arguments)
-    entry = build_mcp_server().get_request_handler("tools/call")
-    return await entry.handler(None, params)
 
 
 def _text(result) -> str:
@@ -64,8 +59,7 @@ async def test_tools_list_returns_every_registered_tool_on_one_page():
     async def second_tool(arguments):
         return {}
 
-    entry = build_mcp_server().get_request_handler("tools/list")
-    result = await entry.handler(None, mcp_types.PaginatedRequestParams())
+    result = await request("tools/list", mcp_types.PaginatedRequestParams())
 
     assert [tool.name for tool in result.tools] == ["first_tool", "second_tool"]
     assert [tool.description for tool in result.tools] == ["First.", "Second."]
@@ -74,15 +68,13 @@ async def test_tools_list_returns_every_registered_tool_on_one_page():
 
 
 async def test_tools_list_of_an_empty_registry_is_empty():
-    entry = build_mcp_server().get_request_handler("tools/list")
-
-    result = await entry.handler(None, None)
+    result = await request("tools/list")
 
     assert result.tools == []
 
 
 async def test_an_unknown_tool_is_an_error_result():
-    result = await _call("no_such_tool", {})
+    result = await call("no_such_tool", {})
 
     assert result.is_error is True
     assert _text(result) == "Unknown tool: no_such_tool"
@@ -101,7 +93,7 @@ async def test_missing_arguments_reach_the_handler_as_an_empty_dict():
         received.append(arguments)
         return {"ok": True}
 
-    result = await _call("no_args_tool", None)
+    result = await call("no_args_tool", None)
 
     assert received == [{}]
     assert result.is_error is False
@@ -116,7 +108,7 @@ async def test_missing_arguments_are_validated_as_an_empty_dict():
         calls.append(arguments)
         return {}
 
-    result = await _call("needs_value", None)
+    result = await call("needs_value", None)
 
     assert result.is_error is True
     assert _text(result) == "Input validation error: 'value' is a required property"
@@ -131,7 +123,7 @@ async def test_arguments_that_fail_the_schema_are_an_error_result_without_a_call
         calls.append(arguments)
         return {}
 
-    result = await _call("typed_tool", {"value": "x"})
+    result = await call("typed_tool", {"value": "x"})
 
     assert result.is_error is True
     assert _text(result) == "Input validation error: 'x' is not of type 'integer'"
@@ -147,7 +139,7 @@ async def test_a_sync_handler_exception_is_its_message_as_an_error_result():
     def sync_boom(arguments):
         raise RuntimeError("sync boom")
 
-    result = await _call("sync_boom", {})
+    result = await call("sync_boom", {})
 
     assert result.is_error is True
     assert _text(result) == "sync boom"
@@ -162,7 +154,7 @@ async def test_an_async_handler_exception_is_its_message_as_an_error_result():
     async def async_boom(arguments):
         raise ValueError("async boom")
 
-    result = await _call("async_boom", {})
+    result = await call("async_boom", {})
 
     assert result.is_error is True
     assert _text(result) == "async boom"
@@ -177,7 +169,7 @@ async def test_an_invalid_input_schema_is_an_error_result_with_the_schema_messag
     def bad_schema_tool(arguments):
         return {}
 
-    result = await _call("bad_schema_tool", {})
+    result = await call("bad_schema_tool", {})
 
     assert result.is_error is True
     assert _text(result) == str(expected.value)
@@ -188,7 +180,7 @@ async def test_a_dict_result_is_structured_content_and_indented_json_text():
     def dict_tool(arguments):
         return {"ok": True, "arguments": arguments, "name": "あ"}
 
-    result = await _call("dict_tool", {"value": 1})
+    result = await call("dict_tool", {"value": 1})
 
     expected = {"ok": True, "arguments": {"value": 1}, "name": "あ"}
     assert result.is_error is False
@@ -208,7 +200,7 @@ async def test_a_result_with_non_json_values_goes_through_the_json_safe_round_tr
     def moment_tool(arguments):
         return {"created_at": moment, "items": [{"updated_at": moment}]}
 
-    result = await _call("moment_tool", {})
+    result = await call("moment_tool", {})
 
     expected = {
         "created_at": moment.isoformat(),
@@ -232,7 +224,7 @@ async def test_a_result_that_is_not_a_dict_is_an_error_result(value, type_name):
     def odd_tool(arguments):
         return value
 
-    result = await _call("odd_tool", {})
+    result = await call("odd_tool", {})
 
     assert result.is_error is True
     assert _text(result) == f"Unexpected return type from tool: {type_name}"
@@ -251,7 +243,7 @@ async def test_a_sync_handler_runs_in_a_worker_thread():
         threads["handler"] = threading.get_ident()
         return {}
 
-    result = await _call("sync_thread_tool", {})
+    result = await call("sync_thread_tool", {})
 
     assert result.is_error is False
     assert threads["handler"] != threading.get_ident()
@@ -269,7 +261,7 @@ async def test_an_async_handler_is_awaited_on_the_event_loop_thread():
         threads["handler"] = threading.get_ident()
         return {"awaited": True}
 
-    result = await _call("async_thread_tool", {})
+    result = await call("async_thread_tool", {})
 
     assert result.is_error is False
     assert result.structured_content == {"awaited": True}
@@ -278,13 +270,12 @@ async def test_an_async_handler_is_awaited_on_the_event_loop_thread():
 
 # --- results with images ---------------------------------------------------------------
 
-_NO_ARGUMENTS = {"type": "object", "properties": {}}
 _JPEG = b"\xff\xd8\xff\xe0 made-up jpeg bytes"
 _PNG = b"\x89PNG\r\n\x1a\n made-up png bytes"
 
 
 def _image_tool(result):
-    @mcp_tool(name="image_tool", description="Images.", input_schema=_NO_ARGUMENTS)
+    @mcp_tool(name="image_tool", description="Images.", input_schema=NO_ARGUMENTS)
     def image_tool(arguments):
         return result
 
@@ -294,7 +285,7 @@ def _image_tool(result):
 async def test_a_tool_result_without_images_answers_as_its_dict_does():
     _image_tool(ToolResult(structured={"ok": True, "name": "あ"}))
 
-    result = await _call("image_tool", {})
+    result = await call("image_tool", {})
 
     expected = {"ok": True, "name": "あ"}
     assert result.is_error is False
@@ -313,7 +304,7 @@ async def test_images_follow_the_json_text_each_after_its_caption():
         )
     )
 
-    result = await _call("image_tool", {})
+    result = await call("image_tool", {})
 
     assert result.is_error is False
     assert result.structured_content == {"count": 2}
@@ -335,20 +326,20 @@ async def test_the_structured_part_of_a_tool_result_is_made_json_safe():
         )
     )
 
-    result = await _call("image_tool", {})
+    result = await call("image_tool", {})
 
     assert result.structured_content == {"taken_at": moment.isoformat()}
     assert [content.type for content in result.content] == ["text", "image"]
 
 
 async def test_an_async_handler_may_return_images():
-    @mcp_tool(name="async_image_tool", description="A.", input_schema=_NO_ARGUMENTS)
+    @mcp_tool(name="async_image_tool", description="A.", input_schema=NO_ARGUMENTS)
     async def async_image_tool(arguments):
         return ToolResult(
             structured={}, images=(ToolImage(data=_JPEG, mime_type="image/jpeg"),)
         )
 
-    result = await _call("async_image_tool", {})
+    result = await call("async_image_tool", {})
 
     assert [content.type for content in result.content] == ["text", "image"]
 
@@ -356,7 +347,7 @@ async def test_an_async_handler_may_return_images():
 async def test_a_tool_result_whose_structured_part_is_not_a_dict_is_an_error_result():
     _image_tool(ToolResult(structured=[1, 2]))
 
-    result = await _call("image_tool", {})
+    result = await call("image_tool", {})
 
     assert result.is_error is True
     assert _text(result) == "Unexpected return type from tool: list"
@@ -368,7 +359,7 @@ async def test_an_image_of_another_type_is_an_error_result(mime_type):
         ToolResult(structured={}, images=(ToolImage(data=_JPEG, mime_type=mime_type),))
     )
 
-    result = await _call("image_tool", {})
+    result = await call("image_tool", {})
 
     assert result.is_error is True
     assert _text(result) == f"Unsupported image type from tool: {mime_type}"
@@ -389,7 +380,7 @@ async def test_an_image_of_another_type_is_an_error_result(mime_type):
 async def test_what_is_not_an_image_is_an_error_result(image):
     _image_tool(ToolResult(structured={}, images=(image,)))
 
-    result = await _call("image_tool", {})
+    result = await call("image_tool", {})
 
     assert result.is_error is True
     assert _text(result) == "Invalid image content from tool"
@@ -402,7 +393,7 @@ async def test_images_larger_than_the_limit_together_are_an_error_result(monkeyp
     six = ToolImage(data=b"123456", mime_type="image/png")
     _image_tool(ToolResult(structured={}, images=(six, six)))
 
-    result = await _call("image_tool", {})
+    result = await call("image_tool", {})
 
     assert result.is_error is True
     assert _text(result) == "Image content too large from tool: 12 bytes (limit 10)"
@@ -415,7 +406,7 @@ async def test_images_up_to_the_limit_are_returned(monkeypatch):
     six = ToolImage(data=b"123456", mime_type="image/png")
     _image_tool(ToolResult(structured={}, images=(six, six)))
 
-    result = await _call("image_tool", {})
+    result = await call("image_tool", {})
 
     assert result.is_error is False
     assert [content.type for content in result.content] == ["text", "image", "image"]
