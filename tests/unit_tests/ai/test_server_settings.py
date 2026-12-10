@@ -3,6 +3,9 @@
 ``config.ai.instructions`` is the text the server hands a client about itself,
 and ``config.ai.tool_result_text`` chooses how the JSON text of a dict result is
 written. Both default to what the server did before they existed.
+
+``config.ai.tool_image_max_bytes`` is checked at startup with them: it must be
+an integer.
 """
 
 from __future__ import annotations
@@ -66,6 +69,30 @@ def test_tool_result_text_must_be_a_known_choice(value):
     problems = server_settings_problems(AiConfig(tool_result_text=value))
 
     assert problems == ["tool_result_text must be one of: indented, compact"]
+
+
+@pytest.mark.parametrize("value", ["1048576", None, 1.5, True])
+def test_tool_image_max_bytes_must_be_an_integer(value):
+    problems = server_settings_problems(AiConfig(tool_image_max_bytes=value))
+
+    assert problems == ["tool_image_max_bytes must be an integer"]
+
+
+@pytest.mark.parametrize("value", [0, -1, 1024, AiConfig().tool_image_max_bytes])
+def test_any_integer_is_a_valid_tool_image_max_bytes(value):
+    # 0 or less is allowed: no image can be returned then.
+    assert server_settings_problems(AiConfig(tool_image_max_bytes=value)) == []
+
+
+def test_validate_server_settings_rejects_a_non_integer_image_limit():
+    cfg = SimpleNamespace(ai=AiConfig(tool_image_max_bytes="1048576"))
+
+    with pytest.raises(RuntimeError) as exc_info:
+        validate_server_settings(cfg)
+
+    assert str(exc_info.value).startswith(
+        "Invalid config.ai: tool_image_max_bytes must be an integer"
+    )
 
 
 def test_validate_server_settings_raises_listing_every_problem():

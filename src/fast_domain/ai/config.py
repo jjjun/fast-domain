@@ -298,7 +298,8 @@ def server_settings_problems(ai: Any) -> list[str]:
     """Problems of the settings of the default MCP server (``config.ai``).
 
     ``instructions`` is None or a non-empty string; ``tool_result_text`` is one
-    of ``TOOL_RESULT_TEXTS``.
+    of ``TOOL_RESULT_TEXTS``; ``tool_image_max_bytes`` is an integer (not a
+    bool). Zero or less is valid: no image can be returned.
     """
     problems: list[str] = []
     instructions = ai.instructions
@@ -310,4 +311,7 @@ def server_settings_problems(ai: Any) -> list[str]:
         problems.append(
             "tool_result_text must be one of: " + ", ".join(TOOL_RESULT_TEXTS)
         )
+    image_max_bytes = ai.tool_image_max_bytes
+    if not isinstance(image_max_bytes, int) or isinstance(image_max_bytes, bool):
+        problems.append("tool_image_max_bytes must be an integer")
     return problems

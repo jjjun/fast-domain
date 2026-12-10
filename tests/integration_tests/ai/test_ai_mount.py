@@ -229,7 +229,12 @@ def test_a_stopped_app_answers_503_while_another_app_still_runs(
 
 @pytest.mark.parametrize(
     ("name", "value"),
-    [("instructions", ""), ("instructions", 7), ("tool_result_text", "pretty")],
+    [
+        ("instructions", ""),
+        ("instructions", 7),
+        ("tool_result_text", "pretty"),
+        ("tool_image_max_bytes", "1048576"),
+    ],
 )
 def test_setup_rejects_invalid_server_settings_before_mounting(
     ai_enabled, isolated_registry, monkeypatch, name, value

@@ -43,7 +43,7 @@ class AiConfig:
 | `external_auth` | 外部 IdP の access token を HTTP mount で受け付ける設定（`McpExternalAuthConfig`）。既定の `None` では挙動は何も変わらない。[External IdP auth](#external-idp-auth) 参照 |
 | `allow_in_production` | 本番で HTTP mount を有効にする明示的な opt-in。`check_ai_mcp` の判定だけを変え、起動の挙動は変えない（[Security Check Guide](../security_check.md) 参照）。`mounts` の全 mount にも及ぶ |
 | `mounts` | `mount_path` の mount とは別に、下流が自分で組み立てる MCP mount（`McpMount`）の一覧。各 mount は自分の `external_auth` と `app_factory` を持つ。既定の空リストでは何も変わらない。[Extra MCP mounts](#extra-mcp-mounts) 参照 |
-| `tool_image_max_bytes` | tool の結果 1 つが持てる画像の合計バイト数（base64 にする前）。既定 1 MiB。超えた結果は tool error になる。画像を返さない tool には関係しない。0 以下にすると、どの画像も返せない。[画像を返す](#画像を返す) 参照 |
+| `tool_image_max_bytes` | tool の結果 1 つが持てる画像の合計バイト数（base64 にする前）。既定 1 MiB。超えた結果は tool error になる。画像を返さない tool には関係しない。0 以下にすると、どの画像も返せない。整数でない値（文字列、`None`、小数、`bool`）では起動が失敗する。[画像を返す](#画像を返す) 参照 |
 | `instructions` | 既定の mount の MCP server が client に渡す案内（MCP の `instructions`）。既定の `None` では何も渡さない。stdio でも同じ。[Server の案内](#server-の案内instructions) 参照 |
 | `tool_result_text` | dict の結果の JSON text の書き方。既定の `"indented"` は今までどおり（`indent=2`、非 ASCII は `\uXXXX`）。`"compact"` は空白なし・文字はそのまま。`structuredContent` は変わらない。[結果の text の書き方](#結果の-text-の書き方) 参照 |
 
@@ -52,7 +52,7 @@ class AiConfig:
 （`ai_lifespan`）が次を行います。
 
 1. `config.validate_http_security()` を呼び、auth が使えない構成なら起動を失敗させる。
-   続けて `config.ai.instructions` と `config.ai.tool_result_text`、`config.ai.external_auth`（設定されていれば）と `config.ai.mounts`（空でなければ
+   続けて `config.ai.instructions`、`config.ai.tool_result_text`、`config.ai.tool_image_max_bytes`、`config.ai.external_auth`（設定されていれば）と `config.ai.mounts`（空でなければ
    全 mount をまとめて）を検証し、不正なら起動を失敗させる。ここまでは何も登録しない
 2. `expose_builtin_task_log_tools` が真なら組み込みのタスクログツールを登録。
    `expose_builtin_error_log_tools` と `config.errorlog.enable` がどちらも真なら
@@ -543,8 +543,9 @@ fast-domain の checkout で開発・テストする場合は、素の `uv sync`
   dict でない結果・sync ハンドラのワーカースレッド実行・画像つきの結果と 3 つの画像の
   error）は `test_server_tools.py`。画像つきの結果が両方の経路で同じことは
   `test_modern_protocol.py`、stdio と同じ server で返ることは `test_stdio.py`。
-- `config.ai.instructions` と `config.ai.tool_result_text`: 検査と既定、server が案内を
-  持つこと、compact の text は `tests/unit_tests/ai/test_server_settings.py`。案内が両方の
+- `config.ai.instructions`、`config.ai.tool_result_text`、`config.ai.tool_image_max_bytes`:
+  検査と既定、server が案内を持つこと、compact の text は
+  `tests/unit_tests/ai/test_server_settings.py`。案内が両方の
   経路で届くことと compact の text が両方の経路で同じことは `test_modern_protocol.py`、
   不正な設定で何も登録せずに起動が失敗することは `test_ai_mount.py`、stdio は `test_stdio.py`。
 - 画面（MCP Apps）: 資源の登録、一覧と中身、知らない URI と読む関数の失敗、tool と結果の

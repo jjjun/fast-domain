@@ -255,15 +255,21 @@ async def test_memory_transport_returns_the_images_of_a_tool_result():
     assert base64.b64decode(image.data) == png
 
 
-def test_main_checks_the_server_settings_before_registering_tools(monkeypatch):
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [("tool_result_text", "pretty"), ("tool_image_max_bytes", "1048576")],
+)
+def test_main_checks_the_server_settings_before_registering_tools(
+    monkeypatch, name, value
+):
     from fast_domain.ai import stdio
 
     calls: list[str] = []
-    monkeypatch.setattr(stdio.config.ai, "tool_result_text", "pretty")
+    monkeypatch.setattr(stdio.config.ai, name, value)
     monkeypatch.setattr(stdio, "register_ai_tools", lambda cfg: calls.append("register"))
     monkeypatch.setattr(stdio.anyio, "run", lambda target: calls.append("run"))
 
-    with pytest.raises(RuntimeError, match="Invalid config.ai: tool_result_text"):
+    with pytest.raises(RuntimeError, match="Invalid config.ai: " + name):
         stdio.main()
 
     assert calls == []

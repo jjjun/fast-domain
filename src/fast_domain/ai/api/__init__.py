@@ -106,8 +106,8 @@ def validate_external_auth(cfg: Any, external_auth: McpExternalAuthConfig) -> No
 def validate_server_settings(cfg: Any) -> None:
     """Fail startup when the default MCP server is misconfigured.
 
-    ``config.ai.instructions`` and ``config.ai.tool_result_text``; the stdio
-    entry point checks them too.
+    ``config.ai.instructions``, ``config.ai.tool_result_text`` and
+    ``config.ai.tool_image_max_bytes``; the stdio entry point checks them too.
     """
     problems = server_settings_problems(cfg.ai)
     if problems:
