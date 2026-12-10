@@ -290,9 +290,9 @@ route/task/model の inventory を作らないでください。
 ### AI-01 — HTTP MCP、stdio、tool data
 
 - 性質: HTTP MCP mount は admin guard と startup auth validation を維持する。stdio はローカル OS trust boundary として扱い、configured tool packages と raw logs を untrusted data とする。
-- 対象面: ASGI mount、stdio server、custom tool packages、task/error log tools。
-- 根拠: `docs/guides/ai/README.md`、`src/fast_domain/ai/api/auth_guard.py`、`src/fast_domain/ai/api/external_auth.py`、`src/fast_domain/auth/jwks_cache.py`、`src/fast_domain/ai/stdio.py`、`src/fast_domain/ai/tools/`、`tests/integration_tests/ai/test_ai_mount.py`、`tests/integration_tests/ai/test_external_auth_mount.py`、`tests/integration_tests/ai/test_external_auth_logging.py`、`tests/unit_tests/ai/`。
-- 確認方法: auth disabled/missing key、anonymous/non-admin/admin HTTP request、tool package imports、stdio local launch、safe view/raw quarantine boundary を確認する。`config.ai.external_auth` 設定時は外部 token の経路も確認する: valid、expired、wrong audience、wrong issuer、algorithm confusion (`alg: none`、公開鍵を HMAC secret にした HS256)、subject allowlist、required scope、REST route が外部 token を拒否すること。reject 時の log (INFO) に token そのものも未検証 token の claim も含まれないこと (`aud` / `sub` は署名検証済みの token の値だけを `repr` + 200 文字切り詰めで出す)。`config.ai.mounts` を設定する場合は、mount 間の分離と呼び出し元 identity を AI-02 で確認する。外部の MCP client (ChatGPT web など) に公開する場合は、tool の一覧と結果が deployment の外に出る前提で、各 tool が返す data を確認する。default mount の transport は Host / Origin を検証しないため、公開される host と path は前段の proxy / forwarder の規則で確認する (`ai.doctor` の `public paths` と `exposure`。`exposure` が確かめるのは試した path だけ)。外部 token は IdP に問い合わせずに検証するので、IdP 側でユーザを止めても `exp` までは受理される。人を外す手段が `allowed_subjects` であることと、その一覧が誰を含むかを確認する。
+- 対象面: ASGI mount、stdio server、custom tool packages、task/error log tools、tool の結果の画像と `_meta`、登録された資源 (`@mcp_resource`。MCP Apps の画面の HTML)、server の案内 (`config.ai.instructions`)。
+- 根拠: `docs/guides/ai/README.md`、`src/fast_domain/ai/api/auth_guard.py`、`src/fast_domain/ai/api/external_auth.py`、`src/fast_domain/auth/jwks_cache.py`、`src/fast_domain/ai/stdio.py`、`src/fast_domain/ai/server.py`、`src/fast_domain/ai/registry.py`、`src/fast_domain/ai/tools/`、`tests/integration_tests/ai/test_ai_mount.py`、`tests/integration_tests/ai/test_external_auth_mount.py`、`tests/integration_tests/ai/test_external_auth_logging.py`、`tests/unit_tests/ai/`。
+- 確認方法: auth disabled/missing key、anonymous/non-admin/admin HTTP request、tool package imports、stdio local launch、safe view/raw quarantine boundary を確認する。`config.ai.external_auth` 設定時は外部 token の経路も確認する: valid、expired、wrong audience、wrong issuer、algorithm confusion (`alg: none`、公開鍵を HMAC secret にした HS256)、subject allowlist、required scope、REST route が外部 token を拒否すること。reject 時の log (INFO) に token そのものも未検証 token の claim も含まれないこと (`aud` / `sub` は署名検証済みの token の値だけを `repr` + 200 文字切り詰めで出す)。`config.ai.mounts` を設定する場合は、mount 間の分離と呼び出し元 identity を AI-02 で確認する。外部の MCP client (ChatGPT web など) に公開する場合は、tool の一覧と結果が deployment の外に出る前提で、各 tool が返す data を確認する。default mount の transport は Host / Origin を検証しないため、公開される host と path は前段の proxy / forwarder の規則で確認する (`ai.doctor` の `public paths` と `exposure`。`exposure` が確かめるのは試した path だけ)。外部 token は IdP に問い合わせずに検証するので、IdP 側でユーザを止めても `exp` までは受理される。人を外す手段が `allowed_subjects` であることと、その一覧が誰を含むかを確認する。tool が画像を返す場合 (`ToolResult.images`)、fast-domain が確かめるのは宣言された種類 (`image/jpeg` / `image/png` / `image/gif` / `image/webp`) と合計の大きさ (`config.ai.tool_image_max_bytes`) だけで、画像の中身は見ない。画像の中の文字は、それを読む model への信頼できない入力になるので、第三者が用意した画像を返す tool を確認する。結果の `_meta` (`ToolResult.meta`) も、text と同じく deployment の外に出る data として確認する。資源を登録する場合 (`@mcp_resource`)、資源はその mount が受け付けた呼び出し元すべてに返り、人ごと・tool ごとの制限はない。fast-domain は画面の HTML を検査しないので、HTML の中身と、`meta` の `ui.csp` (`connectDomains` / `resourceDomains`) が必要な宛先だけを許していることを確認する。`config.ai.instructions` は接続した client すべてに渡るので、接続先、secret、実データの値が書かれていないことを確認する。
 - 結果: `未確認` / 証拠: —
 
 ### AI-02 — 複数 MCP mount の分離と呼び出し元 identity
@@ -424,6 +424,7 @@ issuekit の本文と append は英語 ASCII のみを受け付けるため、�
 - authentication、tenant identity、role、session、CSRF
 - router、ASGI mount、公開 task/tool、public response contract
 - `config.ai.mounts`、`McpMount`、`McpPrincipal`、MCP の guard の変更 (AI-02 の再確認)
+- MCP の tool の結果の形 (`ToolResult` の画像と `_meta`)、登録資源 (`@mcp_resource`)、`config.ai.instructions` の変更 (AI-01 の再確認)
 - upload、media visibility、delete/purge、storage path
 - outbound HTTP、proxy/DNS、browser、subprocess、worker
 - error response、logs、diagnostic output
@@ -496,3 +497,8 @@ not state that those dependencies were security-audited.
 
 - SECURITY.md の対象範囲、脅威モデル、invariant、既知の制限に、外部 IdP の token、認証なしの保護リソース metadata route、extra MCP mount を追記しました (2026-10-07 の snapshot と baseline は取り直していません)。
 - それに合わせて `AI-01` の確認方法に、外部の MCP client へ出る tool data、Host / Origin を検証しない transport と前段の規則、IdP に問い合わせない token 検証の 3 点を追加しました。
+
+### 2026-12-10 — MCP の画像、結果の `_meta`、資源、案内 (AI-01)
+
+- 2026-11-30 に追加した tool の結果の画像 (`ToolResult.images`)、結果の `_meta` (`ToolResult.meta`)、登録資源 (`@mcp_resource`。MCP Apps の画面)、server の案内 (`config.ai.instructions`) を、`AI-01` の対象面、根拠、確認方法に追加しました。SECURITY.md の脅威モデルには、機能と同じ 2026-11-30 に追記済みです。
+- それらの変更を再確認の trigger に追加しました。

@@ -73,7 +73,7 @@ class AiConfig:
 fast_domain/ai/
 ├── config.py            # AiConfig, McpExternalAuthConfig, McpMount
 ├── principal.py         # McpPrincipal（ガードがマウント先アプリへ渡す呼び出し元）
-├── registry.py          # @mcp_tool デコレータ + モジュールレベルのレジストリ
+├── registry.py          # @mcp_tool / @mcp_resource デコレータ + モジュールレベルのレジストリ
 ├── server.py            # transport 非依存の MCP server 構築 + 既定 mount の streamable HTTP ASGI app/lifespan の factory
 ├── stdio.py             # ローカル専用のスタンドアロン stdio runner
 ├── api/
@@ -100,7 +100,7 @@ fast_domain/ai/
     └── error_logs.py    # 組み込みの読み取り専用エラーログツール
 ```
 
-- **registry.py**: `ToolDefinition`（name / description / input_schema / handler）と
+- **registry.py**: `ToolDefinition`（name / description / input_schema / handler / meta）と
   `@mcp_tool(...)` を提供。登録は name をキーにした冪等更新（再 import で重複しない）。
   画像や `_meta` を返す handler のための `ToolResult` / `ToolImage`、MCP Apps の画面などの
   資源を登録する `ResourceDefinition` と `@mcp_resource(...)` もここにある（ただの dataclass）。
@@ -126,7 +126,9 @@ fast_domain/ai/
   `fast_domain/auth/jwks_cache.py`（Google ID token 検証と共有）。詳細は
   [External IdP auth](#external-idp-auth) 参照。
 - **stdio.py**: 同じレジストリと `build_mcp_server()` を SDK の stdio transport で
-  実行する。FastAPI/ASGI には依存しない。
+  実行する。FastAPI アプリも HTTP の guard も動かさない。ツールの登録
+  （`register_ai_tools`）と設定の検査（`validate_server_settings`）は
+  `fast_domain.ai.api` の関数を使うので、その package は import される。
 
 ## ツールは presentation adapter
 
@@ -231,8 +233,8 @@ mine_py/
 
 `config_hook` では、HTTP mount を使う場合だけ `config.ai.enable = True` が必要です。
 stdio は `fast-domain-mcp` プロセスを明示起動すること自体が opt-in なので、
-`config.ai.enable` では gate されません。ただし stdio でも `tool_packages` と
-`expose_builtin_task_log_tools` は同じように読まれます。
+`config.ai.enable` では gate されません。ただし stdio でも `tool_packages`、
+`expose_builtin_task_log_tools`、`expose_builtin_error_log_tools` は同じように読まれます。
 
 ```python
 # mine-py の config_hook
@@ -284,7 +286,8 @@ def get_item_summary(arguments: dict) -> dict:
 - handler の引数は `dict`、戻り値は JSON 化できる `dict` にする。
   `datetime` や `Decimal` は server bridge が JSON-safe に変換するが、公開 contract としては
   string / number / boolean / array / object に寄せる。
-- 画像を返すときだけ、`dict` の代わりに `ToolResult` を返す（[画像を返す](#画像を返す)）。
+- 画像を返すとき（[画像を返す](#画像を返す)）と、画面に渡す `_meta` を返すとき
+  （[画面を出す](#画面を出すmcp-apps)）だけ、`dict` の代わりに `ToolResult` を返す。
   handler が MCP の型（`CallToolResult`、`ImageContent` など）を組み立てることはしない。
 - DB や外部状態に触る処理は既存の service / repository に委譲し、MCP handler 内で
   REST と別の business logic を再実装しない。
@@ -478,7 +481,8 @@ pip install fast-domain[ai]
 ### 対応する protocol revision
 
 - **2026-07-28**: `initialize` もセッションもない、1 リクエストで完結する revision。
-  `server/discover`、`tools/list`、`tools/call` に答える。ChatGPT のような両対応の
+  `server/discover`、`tools/list`、`tools/call` に答える。資源が登録されていれば
+  `resources/list`、`resources/read` にも答える。ChatGPT のような両対応の
   クライアントは、最初にこの revision で `server/discover` を投げ、`initialize` へ
   のフォールバックを要さずにセッションを始められる。
 - **2024-11-05、2025-03-26、2025-06-18、2025-11-25**: これまでどおり `initialize`
@@ -503,7 +507,7 @@ text が 1 つの tool error result として返り、2026-07-28 と `initialize
 | `arguments` が `inputSchema` に合わない（省略時は `{}`） | `Input validation error: <jsonschema の message>` |
 | ハンドラが例外を送出 | `str(exc)` |
 | 結果が dict でない（JSON 安全化の後。`ToolResult` は `structured` を見る） | `Unexpected return type from tool: <型名>` |
-| `ToolResult.images` に `ToolImage` でないもの、空の `data`、`bytes` でない `data` がある | `Invalid image content from tool` |
+| `ToolResult.images` が並びでない。または `ToolImage` でないもの、空の `data`、`bytes` でない `data`、文字列でない `mime_type` / `caption` がある | `Invalid image content from tool` |
 | 画像の `mime_type` が対応する種類でない | `Unsupported image type from tool: <mime_type>` |
 | 画像の合計が `config.ai.tool_image_max_bytes` を超える | `Image content too large from tool: <合計> bytes (limit <上限>)` |
 | `ToolResult.meta` が dict でない（JSON 安全化の後） | `Unexpected meta from tool: <型名>` |

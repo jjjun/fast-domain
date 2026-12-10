@@ -330,7 +330,6 @@ Removed fields (no longer in `AuthConfig`):
 - `tests/unit_tests/test_auth_ops.py`
 - `tests/integration_tests/test_auth_login.py`
 - `tests/integration_tests/test_auth_admin_api.py`
-- `tests/integration_tests/test_auth_tenant_isolation.py`
 - `tests/integration_tests/test_google_id_token.py`
 - `tests/integration_tests/test_google_code_exchange.py`
 - `tests/integration_tests/test_google_profiles.py`
@@ -339,7 +338,6 @@ Removed fields (no longer in `AuthConfig`):
 - `tests/integration_tests/test_create_admin_command.py`
 - `tests/integration_tests/test_user_passwd_command.py`
 - `tests/integration_tests/test_auth_tenant_mounts.py`
-- `tests/integration_tests/test_auth_role_dependencies.py`
 - `tests/integration_tests/test_cookie_csrf.py`
 - `tests/integration_tests/test_streaming_auth.py`
 - `tests/integration_tests/test_auth_client_factory_async.py`
