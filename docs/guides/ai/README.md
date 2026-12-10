@@ -75,6 +75,7 @@ fast_domain/ai/
 ├── principal.py         # McpPrincipal（ガードがマウント先アプリへ渡す呼び出し元）
 ├── registry.py          # @mcp_tool / @mcp_resource デコレータ + モジュールレベルのレジストリ
 ├── server.py            # transport 非依存の MCP server 構築 + 既定 mount の streamable HTTP ASGI app/lifespan の factory
+├── startup.py           # transport 非依存の起動処理（設定の検査 `validate_server_settings` とツール登録 `register_ai_tools`。HTTP mount と stdio が共有）
 ├── stdio.py             # ローカル専用のスタンドアロン stdio runner
 ├── api/
 │   ├── __init__.py      # ツール登録 + 既定 mount の登録 + ai_lifespan のオーケストレーション
@@ -126,9 +127,9 @@ fast_domain/ai/
   `fast_domain/auth/jwks_cache.py`（Google ID token 検証と共有）。詳細は
   [External IdP auth](#external-idp-auth) 参照。
 - **stdio.py**: 同じレジストリと `build_mcp_server()` を SDK の stdio transport で
-  実行する。FastAPI アプリも HTTP の guard も動かさない。ツールの登録
-  （`register_ai_tools`）と設定の検査（`validate_server_settings`）は
-  `fast_domain.ai.api` の関数を使うので、その package は import される。
+  実行する。FastAPI アプリも HTTP の guard も動かさず、`fast_domain.ai.api` も
+  import しない。ツールの登録（`register_ai_tools`）と設定の検査
+  （`validate_server_settings`）は HTTP mount と同じ `startup.py` の関数を使う。
 
 ## ツールは presentation adapter
 

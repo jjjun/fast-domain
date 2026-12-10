@@ -5,8 +5,8 @@ from __future__ import annotations
 import anyio
 from mcp.server.stdio import stdio_server
 
-from fast_domain.ai.api import register_ai_tools, validate_server_settings
 from fast_domain.ai.server import build_mcp_server
+from fast_domain.ai.startup import register_ai_tools, validate_server_settings
 from fast_domain.config import config
 
 
