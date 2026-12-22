@@ -8,7 +8,8 @@ factory of ``config.ai.server_factory`` returns ``build_server(...)``.
 Tools with a handwritten ``input_schema`` are listed and run by the functions
 that serve ``@mcp_tool`` (``server.py``). Typed tools and resources are given to
 an ``MCPServer`` of the SDK, one per part, which makes the schemas, validates the
-arguments and passes the ``Context``; only its public methods are used.
+arguments and passes the ``Context``; only its public methods are used. An
+argument that a typed tool does not have, which the SDK drops, is refused here.
 
 Every entry keeps its own state (connections, SDK servers), so the entries that
 serve one toolset share nothing but its definitions.
@@ -63,6 +64,8 @@ _logger = get_fast_domain_logger(__name__)
 
 # How much of a name that a caller made up goes to the log.
 _LOGGED_NAME_CHARS = 100
+# How many of the unknown arguments of one call are reported and logged.
+_REPORTED_UNKNOWN_ARGUMENTS = 20
 
 
 @dataclass(frozen=True, eq=False)
@@ -116,6 +119,7 @@ class _ServedPart:
         # is here so that the ctx.notify_* methods of a tool do not fail.
         self._bus = InMemorySubscriptionBus()
         self._sdk = self._build_sdk_server(name)
+        self._schemas: dict[str, dict[str, Any]] | None = None
 
     # --- checks and choices when the server is built ---------------------------
 
@@ -356,10 +360,15 @@ class _ServedPart:
         self, ctx: ServerRequestContext[Any], params: mcp_types.CallToolRequestParams
     ) -> mcp_types.CallToolResult | mcp_types.InputRequiredResult:
         """Run a typed tool; turn its errors into results as ``MCPServer`` does."""
-        name = params.name
+        name, arguments = params.name, params.arguments or {}
+        invalid = await self._unknown_arguments(name, arguments)
+        if invalid is not None:
+            return self._refuse_arguments(
+                name, invalid, f"Error executing tool {name}: {invalid}"
+            )
         try:
             return await self._sdk.call_tool(
-                name, params.arguments or {}, self._context(ctx, params)
+                name, arguments, self._context(ctx, params)
             )
         except UnexpectedToolError as exc:
             self._log_tool_crash(name)
@@ -371,18 +380,55 @@ class _ServedPart:
                 # the data that the caller works with.
                 _logger.info("%s: tool %r failed", self.entry, name)
                 return error_result(str(exc))
-            # The names of the arguments only: the rejected values are the caller's
-            # data, and so are the keys of a dict further down in ``loc``.
-            fields = {str(error["loc"][0]) for error in invalid.errors()}
-            _logger.info(
-                "%s: tool %r rejected arguments: %r",
-                self.entry,
-                name,
-                sorted(fields),
-            )
-            if self.toolset.argument_errors is None:
-                return error_result(str(exc))
-            return error_result(self.toolset.argument_errors(name, invalid))
+            return self._refuse_arguments(name, invalid, str(exc))
+
+    async def _unknown_arguments(
+        self, name: str, arguments: dict[str, Any]
+    ) -> ValidationError | None:
+        """The error for arguments that the listing of a typed tool does not have.
+
+        The SDK drops them, so a caller that misspells a filter would take the
+        unfiltered answer for the filtered one. The error is the one of pydantic
+        for a model that forbids extra fields. It also names the required
+        arguments that are missing: one of them may be the name that was meant.
+        """
+        if self._schemas is None:
+            self._schemas = {
+                tool.name: tool.input_schema
+                for tool in await self._from_sdk("list_tools")
+            }
+        schema = self._schemas[name]
+        known = schema.get("properties", {})
+        unknown = [argument for argument in arguments if argument not in known]
+        if not unknown:
+            return None
+        missing = [a for a in schema.get("required", ()) if a not in arguments]
+        return ValidationError.from_exception_data(
+            f"{self.tools[name].function.__name__}Arguments",
+            [{"type": "missing", "loc": (a,), "input": arguments} for a in missing]
+            + [
+                {"type": "extra_forbidden", "loc": (a,), "input": arguments[a]}
+                for a in unknown[:_REPORTED_UNKNOWN_ARGUMENTS]
+            ],
+        )
+
+    def _refuse_arguments(
+        self, name: str, invalid: ValidationError, sdk_text: str
+    ) -> mcp_types.CallToolResult:
+        """Log and answer a call whose arguments do not fit the signature."""
+        # The names of the arguments only: the rejected values are the caller's
+        # data, and so are the keys of a dict further down in ``loc``. The caller
+        # makes up the name of an unknown argument, so it is cut.
+        fields = {str(e["loc"][0])[:_LOGGED_NAME_CHARS] for e in invalid.errors()}
+        _logger.info(
+            "%s: tool %r rejected arguments: %r",
+            self.entry,
+            name,
+            sorted(fields),
+        )
+        if self.toolset.argument_errors is None:
+            return error_result(sdk_text)
+        return error_result(self.toolset.argument_errors(name, invalid))
 
     async def read(
         self,

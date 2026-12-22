@@ -579,12 +579,20 @@ def earlier_items_view(version: str) -> str:
 | | `input_schema` あり | `input_schema` なし |
 |---|---|---|
 | 引数 | 検証済みの dict 1 つ | 関数の signature のとおり。`Context` の引数も使える |
+| 知らない引数 | `input_schema` のとおり（`additionalProperties: False` なら断る） | 断る（SDK の `MCPServer` は、黙って捨てる） |
 | 戻り値 | dict か `ToolResult` | SDK の決まりのとおり（`dict[str, Any]` なら `structuredContent` にも入る。`CallToolResult` もよい） |
 | `description` | 必須 | なければ docstring |
 | 接続 | 受け取らない | `ctx.request_context.lifespan_context` |
 | 結果の text と画像の上限 | 既定の mount と同じ（`tool_result_text`、`tool_image_max_bytes`） | SDK のまま |
 | 想定外の例外 | `Error executing tool <name>`。中身は[記録](#記録に残るもの)にだけ出す | 同じ |
 | 文を見せる例外 | `shown_errors` の型 | SDK の `ToolError`（SDK が前に `Error executing tool <name>: ` を付ける） |
+
+型から schema を作る tool が知らない引数を断るのは、絞り込みの名前を書き間違えた呼び出しに、
+絞り込んでいない結果を返さないためです。関数は動かず、`argument_errors` の文が返ります。足りない必須の
+引数があれば、一緒に知らせます（書き間違えた名前の、正しい名前であることが多いため）。断るのは、関数の
+引数の名前だけです。引数の型が pydantic の model なら、中の知らない項目は、その model に
+`extra="forbid"` を付けて断ります。`tools/list` の schema には `additionalProperties: false` を足しません（schema に合わない呼び出しを、理由を示さずに
+送る前に捨てる client があるため）。
 
 まとまりの決まり（`Toolset(name, *, ...)`）:
 
@@ -594,7 +602,8 @@ def earlier_items_view(version: str) -> str:
   子の型も含むので、この用途専用の型を書く。`ValueError` を書くと、その子である pydantic の
   `ValidationError` の文（入力の値を含む）も見える。
 - `argument_errors`: 型から作った schema に引数が合わなかったときに、client に見せる文を作る
-  関数。tool の名前と pydantic の `ValidationError` を受け取る。`None` なら SDK の文。
+  関数。tool の名前と pydantic の `ValidationError` を受け取る。知らない引数は、`type` が
+  `extra_forbidden` の誤りになる。`None` なら SDK の文。
 - `require_marks`: 真なら、`title` と `annotations` のない tool の登録を `ValueError` で断る。
 
 同じ名前の tool、同じ URI の資源、`input_schema` があって `description` のない tool の登録は、
@@ -688,7 +697,7 @@ def create_default_server():
 |---|---|
 | 想定外の例外 | ERROR。例外の文と traceback。資源は、もとの例外のものだけで、SDK が包んだ文（client が読もうとした URI を含む）は書かない |
 | 型から schema を作る tool の `ToolError`、資源の `ResourceError` | INFO。失敗したことだけ。文は残さない |
-| 引数が、型から作った schema に合わない | INFO。引数の名前だけ。値も、dict の引数のキーも残さない |
+| 引数が、型から作った schema に合わない。知らない引数がある | INFO。引数の名前だけ（知らない引数の名前は、client が書いたもの。100 字、20 個まで）。値も、dict の引数のキーも残さない |
 | 知らない tool、知らない URI | INFO。client が書いた名前（100 字まで） |
 | `shown_errors` の例外、引数が `input_schema` に合わない | 残らない |
 

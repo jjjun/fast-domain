@@ -705,6 +705,10 @@ async def test_an_unknown_name_is_logged_escaped_and_cut(caplog):
     ]
 
 
+def shop_is_open() -> str:
+    return "yes"
+
+
 async def test_argument_errors_writes_the_text_for_wrong_arguments(caplog):
     calls = []
 
@@ -746,6 +750,101 @@ async def test_the_log_names_only_the_arguments_that_do_not_fit(caplog):
     assert entry_log(caplog) == [
         "MCP entry 'a': tool 'order' rejected arguments: ['amounts', 'days']"
     ]
+
+
+async def test_an_argument_that_a_typed_tool_does_not_have_is_refused(caplog):
+    calls = []
+
+    def argument_errors(name, error):
+        return f"{name}: " + "; ".join(
+            f"{e['loc'][0]} {e['type']}" for e in error.errors()
+        )
+
+    # ``schema`` is a method of pydantic's models, so the SDK renames the field.
+    def find(ctx: Context, keyword: str, price_max: int = 0, schema: str = "") -> str:
+        calls.append((keyword, price_max, schema))
+        return "found"
+
+    default, own = Toolset("shop"), Toolset("shop", argument_errors=argument_errors)
+    default.tool()(find)
+    own.tool()(find)
+    misspelled = {"keyword": "sofa", "price_mx": "secret-value", "ctx": 1}
+
+    with caplog.at_level(logging.INFO, logger=ENTRY_LOGGER):
+        sdk_text = await error_text(
+            build_server("a", [Part(default)]), "find", misspelled
+        )
+        text = await error_text(build_server("a", [Part(own)]), "find", misspelled)
+
+    # As the SDK writes the other mistakes in the arguments.
+    assert sdk_text.startswith(
+        "Error executing tool find: 2 validation errors for findArguments\nprice_mx\n"
+    )
+    assert text == "find: price_mx extra_forbidden; ctx extra_forbidden"
+    assert calls == []
+    assert (
+        entry_log(caplog)
+        == ["MCP entry 'a': tool 'find' rejected arguments: ['ctx', 'price_mx']"] * 2
+    )
+
+    async with connected_session(build_server("a", [Part(own)])) as (session, _):
+        await session.call_tool("find", {"keyword": "sofa", "price_max": 5})
+        await session.call_tool("find", {"keyword": "sofa", "schema": "x"})
+        [listed] = (await session.list_tools()).tools
+    assert calls == [("sofa", 5, ""), ("sofa", 0, "x")]
+    # A client may drop a call that breaks the listed schema without telling why.
+    assert "additionalProperties" not in listed.input_schema
+
+
+async def test_a_misspelled_required_argument_is_named_too():
+    def argument_errors(name, error):
+        return "; ".join(f"{e['loc'][0]} {e['type']}" for e in error.errors())
+
+    default, own = Toolset("shop"), Toolset("shop", argument_errors=argument_errors)
+    for toolset in (default, own):
+
+        @toolset.tool("open_page")
+        def find(page_id: str, limit: int = 1) -> str:
+            return ""
+
+    arguments = {"pageId": "a"}
+    sdk_text = await error_text(
+        build_server("a", [Part(default)]), "open_page", arguments
+    )
+    text = await error_text(build_server("a", [Part(own)]), "open_page", arguments)
+
+    assert text == "page_id missing; pageId extra_forbidden"
+    # The SDK names its model after the function, not after the tool.
+    assert sdk_text.startswith(
+        "Error executing tool open_page: 2 validation errors for findArguments\n"
+        "page_id\n  Field required"
+    )
+
+
+async def test_a_tool_without_arguments_refuses_one():
+    toolset = Toolset("shop")
+    toolset.tool()(shop_is_open)
+    server = build_server("a", [Part(toolset)])
+
+    text = await error_text(server, "shop_is_open", {"day": "monday"})
+
+    assert "day\n  Extra inputs are not permitted" in text
+
+
+async def test_the_names_of_unknown_arguments_are_cut_and_counted(caplog):
+    toolset = Toolset("shop")
+    toolset.tool()(shop_is_open)
+    arguments = {f"{n:03}\n" + "x" * 200: 1 for n in range(50)}
+
+    with caplog.at_level(logging.INFO, logger=ENTRY_LOGGER):
+        text = await error_text(
+            build_server("a", [Part(toolset)]), "shop_is_open", arguments
+        )
+
+    assert "20 validation errors" in text
+    [line] = entry_log(caplog)
+    names = [name[:100] for name in list(arguments)[:20]]
+    assert line == f"MCP entry 'a': tool 'shop_is_open' rejected arguments: {names!r}"
 
 
 async def test_a_validation_error_inside_a_tool_is_not_an_argument_error():

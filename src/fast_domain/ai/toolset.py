@@ -76,7 +76,8 @@ class Toolset:
       that the caller may see.
     - ``argument_errors``: writes the text that a caller of a typed tool sees
       when the arguments do not fit the signature, from the tool name and the
-      pydantic ``ValidationError``. None: the SDK's text.
+      pydantic ``ValidationError``. An argument that the signature does not have
+      is an error of the type ``extra_forbidden``. None: the SDK's text.
     - ``require_marks``: refuse a tool without a ``title`` or ``annotations``.
 
     Register while the module that defines the tools is imported: a server takes
@@ -149,7 +150,9 @@ class Toolset:
         object (``{"type": "object", ...}``). Without it the MCP SDK reads the
         signature, as ``MCPServer.tool`` does: it makes the schema, validates the
         arguments, passes the ``Context`` and takes a missing ``description``
-        from the docstring. ``MCPServer.tool`` also takes ``icons`` and
+        from the docstring. Unlike there, a call with an argument that the
+        function does not have is refused; the SDK drops the argument. The listed
+        schema does not say so. ``MCPServer.tool`` also takes ``icons`` and
         ``structured_output``; this decorator does not.
 
         ``name`` is the function's name by default. ``annotations`` is a

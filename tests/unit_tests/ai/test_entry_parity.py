@@ -3,7 +3,8 @@
 ``fast_domain.ai.entry`` turns the results and the errors of the SDK's
 ``MCPServer`` into answers by itself, because the SDK does so in private methods.
 These tests send the same requests to both and compare the raw answers, so that a
-new version of the SDK that answers differently is noticed.
+new version of the SDK that answers differently is noticed. One answer differs on
+purpose: an entry refuses an argument that a tool does not have (``test_entry.py``).
 """
 
 from __future__ import annotations
