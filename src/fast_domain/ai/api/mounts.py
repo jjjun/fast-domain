@@ -17,17 +17,15 @@ with ``responses.send_json``.
 
 from __future__ import annotations
 
-import inspect
 from contextlib import AsyncExitStack
-from importlib import import_module
 from typing import Any, NamedTuple
 
 from fast_domain import get_fast_domain_logger
 from fast_domain.ai.api.auth_guard import AuthGuardASGIApp
-from fast_domain.ai.api.mount_validation import split_factory
 from fast_domain.ai.api.protected_resource import register_metadata_route
 from fast_domain.ai.api.responses import send_json
 from fast_domain.ai.config import McpExternalAuthConfig, McpMount
+from fast_domain.ai.factories import call_factory
 
 logger = get_fast_domain_logger(__name__)
 
@@ -134,30 +132,6 @@ def mount_extra_app(app: Any, mount: McpMount) -> MountSlot:
     return entry
 
 
-def _resolve_factory(mount: McpMount) -> Any:
-    spec = split_factory(mount.app_factory)
-    if spec is None:
-        raise RuntimeError(
-            f"MCP mount {mount.name!r}: app_factory {mount.app_factory!r} must be "
-            "'package.module:function'"
-        )
-    module_path, function_name = spec
-    try:
-        module = import_module(module_path)
-    except Exception as exc:
-        raise RuntimeError(
-            f"MCP mount {mount.name!r}: cannot import the module of app_factory "
-            f"{mount.app_factory!r}: {exc}"
-        ) from exc
-    factory = getattr(module, function_name, None)
-    if not callable(factory):
-        raise RuntimeError(
-            f"MCP mount {mount.name!r}: app_factory {mount.app_factory!r} is not "
-            "a callable"
-        )
-    return factory
-
-
 def build_mount_app(mount: McpMount) -> tuple[Any, Any]:
     """Call the factory of ``mount`` and return its ``(asgi_app, lifespan)``.
 
@@ -165,21 +139,12 @@ def build_mount_app(mount: McpMount) -> tuple[Any, Any]:
     imported, raises, or returns anything but a pair of an ASGI callable and an
     async context manager.
     """
-    factory = _resolve_factory(mount)
-    try:
-        result = factory(mount)
-    except Exception as exc:
-        raise RuntimeError(
-            f"MCP mount {mount.name!r}: app_factory {mount.app_factory!r} raised "
-            f"{type(exc).__name__}: {exc}"
-        ) from exc
-    if inspect.isawaitable(result):
-        if inspect.iscoroutine(result):
-            result.close()
-        raise RuntimeError(
-            f"MCP mount {mount.name!r}: app_factory {mount.app_factory!r} must be "
-            "a plain function, not a coroutine function"
-        )
+    result = call_factory(
+        mount.app_factory,
+        mount,
+        setting="app_factory",
+        owner=f"MCP mount {mount.name!r}: ",
+    )
     if (
         not isinstance(result, (tuple, list))
         or len(result) != 2

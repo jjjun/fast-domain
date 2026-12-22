@@ -1,12 +1,13 @@
 """MCP server construction and the streamable HTTP app of the default mount.
 
-Only this module and ``stdio.py`` (the SDK's stdio transport) depend on the
-``mcp`` library. It bridges the library-agnostic tool registry (``registry.py``)
-to a low-level MCP ``Server`` and builds the in-process streamable HTTP ASGI app
-and lifespan of the default mount (``create_default_mount``). The mount is
-registered and started like an extra mount by ``fast_domain.ai.api.mounts``,
-which also answers ``503`` while its lifespan is not running; this module keeps
-no state between application starts and sends no HTTP responses of its own.
+Only this module, ``entry.py`` (servers built from toolsets) and ``stdio.py``
+(the SDK's stdio transport) depend on the ``mcp`` library. It bridges the
+library-agnostic tool registry (``registry.py``) to a low-level MCP ``Server``
+and builds the in-process streamable HTTP ASGI app and lifespan of the default
+mount (``create_default_mount``). The mount is registered and started like an
+extra mount by ``fast_domain.ai.api.mounts``, which also answers ``503`` while
+its lifespan is not running; this module keeps no state between application
+starts and sends no HTTP responses of its own.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ import contextlib
 import datetime as _dt
 import inspect
 import json
+from collections.abc import Callable
 from decimal import Decimal
 from typing import Any
 
@@ -29,8 +31,10 @@ from mcp.shared.exceptions import MCPError
 
 from fast_domain import get_fast_domain_logger
 from fast_domain.ai.config import TOOL_RESULT_TEXT_COMPACT
+from fast_domain.ai.factories import call_factory
 from fast_domain.ai.registry import (
     ToolAnnotations,
+    ToolDefinition,
     ToolImage,
     ToolResult,
     get_registered_resources,
@@ -136,7 +140,7 @@ def _result_text(result: dict[str, Any]) -> str:
     return json.dumps(result, indent=2)
 
 
-def _error_result(message: str) -> mcp_types.CallToolResult:
+def error_result(message: str) -> mcp_types.CallToolResult:
     """Build a tool error result carrying a single text content."""
     return mcp_types.CallToolResult(
         content=[mcp_types.TextContent(type="text", text=message)],
@@ -144,7 +148,7 @@ def _error_result(message: str) -> mcp_types.CallToolResult:
     )
 
 
-def _tool_annotations(
+def sdk_annotations(
     annotations: ToolAnnotations | None,
 ) -> mcp_types.ToolAnnotations | None:
     """The annotations of a tool as the SDK's type.
@@ -161,23 +165,25 @@ def _tool_annotations(
     )
 
 
+def listed_tool(definition: ToolDefinition) -> mcp_types.Tool:
+    """How ``tools/list`` shows a tool with a handwritten input schema."""
+    return mcp_types.Tool(
+        name=definition.name,
+        title=definition.title,
+        description=definition.description,
+        input_schema=definition.input_schema,
+        annotations=sdk_annotations(definition.annotations),
+        _meta=definition.meta,
+    )
+
+
 async def _list_tools(
     ctx: ServerRequestContext[Any],
     params: mcp_types.PaginatedRequestParams | None,
 ) -> mcp_types.ListToolsResult:
     """Answer ``tools/list`` with every registered tool on a single page."""
     return mcp_types.ListToolsResult(
-        tools=[
-            mcp_types.Tool(
-                name=definition.name,
-                title=definition.title,
-                description=definition.description,
-                input_schema=definition.input_schema,
-                annotations=_tool_annotations(definition.annotations),
-                _meta=definition.meta,
-            )
-            for definition in get_registered_tools()
-        ]
+        tools=[listed_tool(definition) for definition in get_registered_tools()]
     )
 
 
@@ -185,29 +191,37 @@ async def _call_tool(
     ctx: ServerRequestContext[Any],
     params: mcp_types.CallToolRequestParams,
 ) -> mcp_types.CallToolResult:
-    """Answer ``tools/call`` from the live tool registry.
+    """Answer ``tools/call`` from the live tool registry."""
+    definition = get_tool(params.name)
+    if definition is None:
+        return error_result(f"Unknown tool: {params.name}")
+    return await run_definition(definition, params.arguments or {})
+
+
+async def run_definition(
+    definition: ToolDefinition,
+    arguments: dict[str, Any],
+    exception_text: Callable[[Exception], str] = str,
+) -> mcp_types.CallToolResult:
+    """Validate ``arguments``, run the handler of ``definition`` and answer.
 
     The 2.x SDK neither validates arguments against ``inputSchema`` nor turns a
     handler exception into an error result, so both happen here. That keeps the
     registry contract ("a tool handler receives the validated argument dict")
-    and the error texts the same as the 1.x SDK produced.
+    and the error texts the same as the 1.x SDK produced. ``exception_text``
+    gives the text of the error result for an exception: its own by default.
 
     A handler returns a dict, or a ``ToolResult`` when it also returns images
     or meta: its dict is answered exactly as a dict result is, the images follow
     the JSON text (``_image_contents``), and its meta (made JSON-safe) is the
     result's ``_meta``.
     """
-    definition = get_tool(params.name)
-    if definition is None:
-        return _error_result(f"Unknown tool: {params.name}")
-
-    arguments = params.arguments or {}
     try:
         jsonschema.validate(instance=arguments, schema=definition.input_schema)
     except jsonschema.ValidationError as exc:
-        return _error_result(f"Input validation error: {exc.message}")
+        return error_result(f"Input validation error: {exc.message}")
     except Exception as exc:
-        return _error_result(str(exc))
+        return error_result(exception_text(exc))
 
     try:
         handler = definition.handler
@@ -223,18 +237,18 @@ async def _call_tool(
         result = _to_json_safe(result)
         meta = None if meta is None else _to_json_safe(meta)
     except Exception as exc:
-        return _error_result(str(exc))
+        return error_result(exception_text(exc))
 
     if not isinstance(result, dict):
-        return _error_result(
+        return error_result(
             f"Unexpected return type from tool: {type(result).__name__}"
         )
     if meta is not None and not isinstance(meta, dict):
-        return _error_result(f"Unexpected meta from tool: {type(meta).__name__}")
+        return error_result(f"Unexpected meta from tool: {type(meta).__name__}")
     try:
         image_contents = _image_contents(images)
     except _ImageRefused as exc:
-        return _error_result(str(exc))
+        return error_result(str(exc))
     return mcp_types.CallToolResult(
         content=[
             mcp_types.TextContent(type="text", text=_result_text(result)),
@@ -328,21 +342,99 @@ def build_mcp_server() -> Server:
     )
 
 
-def _create_session_manager() -> StreamableHTTPSessionManager:
-    """Create a stateless streamable-HTTP session manager for a fresh server."""
-    return StreamableHTTPSessionManager(
-        app=build_mcp_server(),
-        json_response=True,
-        stateless=True,
+# The setting that registers the tools of each built-in tool module.
+_BUILTIN_TOOL_SETTINGS = {
+    "fast_domain.ai.tools.task_logs": "config.ai.expose_builtin_task_log_tools",
+    "fast_domain.ai.tools.error_logs": "config.ai.expose_builtin_error_log_tools",
+}
+
+
+def _refuse_unserved_registrations() -> None:
+    """Fail when ``@mcp_tool`` or ``@mcp_resource`` registered something.
+
+    With ``config.ai.server_factory`` the default server has only what the
+    factory put in it, so a tool or a resource in the registry is a forgotten
+    one: no client would ever see it.
+    """
+    unserved: list[str] = []
+    for definition in get_registered_tools():
+        setting = _BUILTIN_TOOL_SETTINGS.get(
+            getattr(definition.handler, "__module__", None)
+        )
+        hint = f" (built-in: set {setting} = False)" if setting else ""
+        unserved.append(f"tool {definition.name!r}{hint}")
+    unserved += [
+        f"resource {definition.uri!r}" for definition in get_registered_resources()
+    ]
+    if unserved:
+        raise RuntimeError(
+            "config.ai.server_factory is set, so the default server does not "
+            "serve what @mcp_tool and @mcp_resource registered; register it in a "
+            "Toolset that the factory serves: " + ", ".join(unserved)
+        )
+
+
+def _apply_instructions(server: Server, instructions: str | None) -> None:
+    """Put ``config.ai.instructions`` in a server that the factory built.
+
+    The setting stays the instructions of the default server, whoever builds it.
+    A factory that sets other ones is refused: one of the two would be dropped.
+    """
+    if instructions is None or server.instructions == instructions:
+        return
+    if server.instructions is not None:
+        raise RuntimeError(
+            "config.ai.instructions differs from the instructions of the server "
+            "that config.ai.server_factory built; set only one of them"
+        )
+    server.instructions = instructions
+
+
+def build_default_server() -> Server:
+    """Build the server of the default mount and of the stdio entry point.
+
+    It is ``build_mcp_server()``, or what ``config.ai.server_factory`` returns
+    when that is set. Every start builds a new one. Raises ``RuntimeError`` when
+    the factory cannot be used or leaves registered tools without a mount.
+    """
+    from fast_domain.config import config
+
+    if config.ai.server_factory is None:
+        return build_mcp_server()
+    setting = "config.ai.server_factory"
+    server = call_factory(config.ai.server_factory, setting=setting)
+    if not isinstance(server, Server):
+        raise RuntimeError(
+            f"{setting} {config.ai.server_factory!r} must return the low-level "
+            "mcp Server that fast_domain.ai.entry.build_server returns, got "
+            f"{type(server).__name__}"
+        )
+    # After the call: the factory may import the modules that register.
+    _refuse_unserved_registrations()
+    _apply_instructions(server, config.ai.instructions)
+    return server
+
+
+def serve_over_http(
+    server: Server,
+) -> tuple[Any, contextlib.AbstractAsyncContextManager[None]]:
+    """The ASGI app and the lifespan that serve ``server`` at one mount.
+
+    The pair has the shape that the ``app_factory`` of an extra mount returns.
+    Stateless, with JSON responses and without Host checks (the guard of the
+    mount authenticates every request). The pair serves one application start:
+    a StreamableHTTPSessionManager can only be ``run()`` once.
+    """
+    manager = StreamableHTTPSessionManager(
+        app=server, json_response=True, stateless=True
     )
+    return manager.handle_request, manager.run()
 
 
 def create_default_mount() -> tuple[Any, contextlib.AbstractAsyncContextManager[None]]:
     """Build the ASGI app and the lifespan of the default MCP mount.
 
-    The pair has the shape that the ``app_factory`` of an extra mount returns.
-    A StreamableHTTPSessionManager can only be ``run()`` once, so every
-    application start calls this again and gets a fresh manager.
+    Every application start calls this again and gets a fresh server and a fresh
+    session manager.
     """
-    manager = _create_session_manager()
-    return manager.handle_request, manager.run()
+    return serve_over_http(build_default_server())

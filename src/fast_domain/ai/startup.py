@@ -39,8 +39,9 @@ def register_ai_tools(cfg: Any) -> None:
 def validate_server_settings(cfg: Any) -> None:
     """Fail startup when the default MCP server is misconfigured.
 
-    ``config.ai.instructions``, ``config.ai.tool_result_text`` and
-    ``config.ai.tool_image_max_bytes``; the stdio entry point checks them too.
+    ``config.ai.instructions``, ``config.ai.tool_result_text``,
+    ``config.ai.tool_image_max_bytes`` and the shape of
+    ``config.ai.server_factory``; the stdio entry point checks them too.
     """
     problems = server_settings_problems(cfg.ai)
     if problems:

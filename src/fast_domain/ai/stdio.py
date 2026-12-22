@@ -5,14 +5,14 @@ from __future__ import annotations
 import anyio
 from mcp.server.stdio import stdio_server
 
-from fast_domain.ai.server import build_mcp_server
+from fast_domain.ai.server import build_default_server
 from fast_domain.ai.startup import register_ai_tools, validate_server_settings
 from fast_domain.config import config
 
 
 async def _run_stdio() -> None:
-    """Run the shared MCP server over the SDK's stdio transport."""
-    server = build_mcp_server()
+    """Run the server of the default mount over the SDK's stdio transport."""
+    server = build_default_server()
     async with stdio_server() as (read_stream, write_stream):
         await server.run(
             read_stream,

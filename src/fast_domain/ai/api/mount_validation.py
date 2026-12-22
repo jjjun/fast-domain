@@ -3,8 +3,8 @@
 Pure checks over the configuration: nothing here touches an application, the
 guard or the MCP server. ``validate_mounts`` fails startup (``setup_ai_feature``)
 and ``mount_problems`` is what ``ai.doctor`` reports, so a configuration the
-server would refuse is reported before the restart. ``split_factory`` is shared
-with ``mounts.py``, which splits ``app_factory`` again before the import.
+server would refuse is reported before the restart. Only the shape of
+``app_factory`` is checked here; ``mounts.py`` imports and calls it at startup.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from fast_domain.ai.config import (
     McpMount,
     external_auth_problems,
 )
+from fast_domain.ai.factories import split_factory
 from fast_domain.ai.principal import DEFAULT_MOUNT_NAME
 
 DEFAULT_MOUNT_LABEL = "the default mount (config.ai.mount_path)"
@@ -55,16 +56,6 @@ def _is_valid_params(params: Any) -> bool:
     return isinstance(params, dict) and all(
         isinstance(key, str) and isinstance(value, str) for key, value in params.items()
     )
-
-
-def split_factory(app_factory: Any) -> tuple[str, str] | None:
-    """Split ``"package.module:function"``; ``None`` for any other value."""
-    if not isinstance(app_factory, str):
-        return None
-    module_path, separator, function_name = app_factory.partition(":")
-    if not separator or not module_path or not function_name:
-        return None
-    return module_path, function_name
 
 
 def _mount_own_problems(mount: McpMount, label: str, *, cfg: Any) -> list[str]:

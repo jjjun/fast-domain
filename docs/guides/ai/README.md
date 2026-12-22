@@ -30,6 +30,7 @@ class AiConfig:
     tool_image_max_bytes: int = 1024 * 1024
     instructions: str | None = None
     tool_result_text: str = "indented"
+    server_factory: str | None = None
 ```
 
 | フィールド | 意味 |
@@ -46,13 +47,14 @@ class AiConfig:
 | `tool_image_max_bytes` | tool の結果 1 つが持てる画像の合計バイト数（base64 にする前）。既定 1 MiB。超えた結果は tool error になる。画像を返さない tool には関係しない。0 以下にすると、どの画像も返せない。整数でない値（文字列、`None`、小数、`bool`）では起動が失敗する。[画像を返す](#画像を返す) 参照 |
 | `instructions` | 既定の mount の MCP server が client に渡す案内（MCP の `instructions`）。既定の `None` では何も渡さない。stdio でも同じ。[Server の案内](#server-の案内instructions) 参照 |
 | `tool_result_text` | dict の結果の JSON text の書き方。既定の `"indented"` は今までどおり（`indent=2`、非 ASCII は `\uXXXX`）。`"compact"` は空白なし・文字はそのまま。`structuredContent` は変わらない。[結果の text の書き方](#結果の-text-の書き方) 参照 |
+| `server_factory` | 既定の mount と stdio の server を組み立てる関数（`"package.module:function"`。引数なし）。既定の `None` では、`@mcp_tool` で登録した tool を出す。[まとまりと窓口の組み立て](#まとまりtoolsetと窓口の組み立て) 参照 |
 
 `config.ai.enable = True` のとき、`config.get_router_paths()` に
 `fast_domain.ai.api` が含まれ、アプリ起動時の lifecycle hook
 （`ai_lifespan`）が次を行います。
 
 1. `config.validate_http_security()` を呼び、auth が使えない構成なら起動を失敗させる。
-   続けて `config.ai.instructions`、`config.ai.tool_result_text`、`config.ai.tool_image_max_bytes`、`config.ai.external_auth`（設定されていれば）と `config.ai.mounts`（空でなければ
+   続けて `config.ai.instructions`、`config.ai.tool_result_text`、`config.ai.tool_image_max_bytes`、`config.ai.server_factory` の形、`config.ai.external_auth`（設定されていれば）と `config.ai.mounts`（空でなければ
    全 mount をまとめて）を検証し、不正なら起動を失敗させる。ここまでは何も登録しない
 2. `expose_builtin_task_log_tools` が真なら組み込みのタスクログツールを登録。
    `expose_builtin_error_log_tools` と `config.errorlog.enable` がどちらも真なら
@@ -63,8 +65,9 @@ class AiConfig:
 5. `mounts` の各 mount を自分のガードで mount する。その mount に `external_auth` が
    あれば、protected resource metadata の route も登録する
 6. 各 mount の `app_factory` を全て呼ぶ（失敗した時点で起動を失敗させる。まだ何も起動していない）
-7. 既定の mount の MCP セッションマネージャ（streamable HTTP のタスクグループ。起動ごとに
-   新しく作る）を起動し、続けて各 mount の lifespan に入る（終了時は逆順に抜け、既定の
+7. 既定の mount の server を組み立て（`server_factory` があれば、それを呼ぶ）、その MCP
+   セッションマネージャ（streamable HTTP のタスクグループ。どちらも起動ごとに新しく作る）を
+   起動し、続けて各 mount の lifespan に入る（終了時は逆順に抜け、既定の
    mount が最後）。既定の mount も `mounts` の mount と同じ登録・起動の関数を通る
 
 ## アーキテクチャ
@@ -72,11 +75,14 @@ class AiConfig:
 ```
 fast_domain/ai/
 ├── config.py            # AiConfig, McpExternalAuthConfig, McpMount
+├── entry.py             # まとまりから server を組み立てる（Part / build_server / build_entry）
+├── factories.py         # 設定が "package.module:function" で名指す factory の読み込みと呼び出し
 ├── principal.py         # McpPrincipal（ガードがマウント先アプリへ渡す呼び出し元）
 ├── registry.py          # @mcp_tool / @mcp_resource デコレータ + モジュールレベルのレジストリ
 ├── server.py            # transport 非依存の MCP server 構築 + 既定 mount の streamable HTTP ASGI app/lifespan の factory
 ├── startup.py           # transport 非依存の起動処理（設定の検査 `validate_server_settings` とツール登録 `register_ai_tools`。HTTP mount と stdio が共有）
 ├── stdio.py             # ローカル専用のスタンドアロン stdio runner
+├── toolset.py           # ツールと資源のまとまり（Toolset）。MCP ライブラリに依存しない
 ├── api/
 │   ├── __init__.py      # ツール登録 + 既定 mount の登録 + ai_lifespan のオーケストレーション
 │   ├── auth_guard.py    # mount に REST 同等の auth を適用する ASGI ガード（HTTP mount 専用）
@@ -118,6 +124,13 @@ fast_domain/ai/
   `create_default_mount()` が返す（`mounts` の `app_factory` と同じ
   `(asgi_app, lifespan)` の形。`StreamableHTTPSessionManager` は 1 度しか `run()` できないため、
   起動ごとに新しいマネージャを作る）。`server.py` はプロセス全体のマネージャを持たない。
+  載せる server は `build_default_server()` が決める（`build_mcp_server()` か、
+  `config.ai.server_factory` の戻り値）。stdio も同じ関数を使う。
+- **toolset.py / entry.py**: `@mcp_tool` のレジストリとは別の、まとまりごとの登録と、それを
+  選んで server にする組み立て役（[まとまりと窓口の組み立て](#まとまりtoolsetと窓口の組み立て)
+  参照）。`toolset.py` は `mcp` も HTTP の部品も import しない。`entry.py` は、
+  `input_schema` を手で書いた tool を `server.py` の関数で動かし、型から schema を作る tool と
+  資源を SDK の `MCPServer` に任せる。
 - **api/auth_guard.py**: FastAPI の `Depends` は ASGI `Mount` には効かないため、
   **HTTP mount のみ** を ASGI ガードで保護。REST のタスク系エンドポイントと同じ
   `admin` ロールを要求し、同じ JWT strategy / user manager を再利用する。
@@ -129,7 +142,7 @@ fast_domain/ai/
   外部 IdP の token 検証と RFC 9728 metadata。署名鍵の取得とキャッシュは
   `fast_domain/auth/jwks_cache.py`（Google ID token 検証と共有）。詳細は
   [External IdP auth](#external-idp-auth) 参照。
-- **stdio.py**: 同じレジストリと `build_mcp_server()` を SDK の stdio transport で
+- **stdio.py**: 既定の mount と同じ server（`build_default_server()`）を SDK の stdio transport で
   実行する。FastAPI アプリも HTTP の guard も動かさず、`fast_domain.ai.api` も
   import しない。ツールの登録（`register_ai_tools`）と設定の検査
   （`validate_server_settings`）は HTTP mount と同じ `startup.py` の関数を使う。
@@ -206,8 +219,8 @@ stdio プロセスは **ローカル信頼境界の内側** です。オペレ�
 内で自分の OS 権限で明示的に起動するため、admin JWT ガードは使わず、
 `config.ai.enable = True` も要求しません（プロセス起動自体が opt-in）。一方で
 `config.ai.expose_builtin_task_log_tools` / `config.ai.expose_builtin_error_log_tools`
-（エラーログツールは `config.errorlog.enable` も真のとき）と
-`config.ai.tool_packages` は引き続き尊重します。
+（エラーログツールは `config.errorlog.enable` も真のとき）、
+`config.ai.tool_packages`、`config.ai.server_factory` は引き続き尊重します。
 
 DB 選択は既存の fast-domain/repom の設定経路を使います。`fast_domain.config` を
 import した時点で `CONFIG_HOOK` と `config.init()` が適用されます。`REPOM_DATABASE_URL`
@@ -499,6 +512,215 @@ def show_item_photo(arguments: dict) -> ToolResult:
   ハッシュを URI に入れるなど）。
 - `config.ai.mounts` の mount は、自分の server を自分で組み立てる。この登録は及ばない。
 
+### まとまり（Toolset）と窓口の組み立て
+
+`@mcp_tool` で登録した tool は、全部が既定の mount に出ます。どの mount にどの tool を出すかを
+選びたいときや、同じ tool を mount ごとに別の接続先で出したいときは、tool を**まとまり**
+（`Toolset`）に登録し、**窓口**（1 つの mount の server）の側で、出すまとまりを選びます。
+まとまりに登録しただけでは、どこにも出ません。
+
+| 使うもの | 向き |
+|---|---|
+| `@mcp_tool` / `@mcp_resource` | 窓口が既定の mount 1 つで、tool を全部そこに出す |
+| `Toolset` と `build_entry` / `build_server` | 窓口が 2 つ以上ある。tool が接続（API の client など）を受け取る。例外の文を外に出したくない。型から schema を作りたい |
+
+#### tool を書く
+
+```python
+# mine_py/shop/ai_tools.py
+from typing import Any
+
+from mcp.server.mcpserver import Context
+
+from fast_domain.ai.registry import MCP_APP_MIME_TYPE, ToolAnnotations
+from fast_domain.ai.toolset import Toolset
+
+READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
+
+
+class ShopInputError(Exception):
+    """入力の直し方を伝える例外。文が client に見えてよいことにだけ使う。"""
+
+
+shop_tools = Toolset("shop", connection=ShopClient, shown_errors=(ShopInputError,))
+
+
+# 型から schema を作る tool。公式の SDK の MCPServer.tool と同じ書き方
+@shop_tools.tool(title="Search items", annotations=READ_ONLY)
+async def search_items(ctx: Context, keyword: str, limit: int = 10) -> dict[str, Any]:
+    """Search the items of the shop."""
+    client: ShopClient = ctx.request_context.lifespan_context
+    return await client.search(keyword, limit)
+
+
+# schema を手で書く tool。@mcp_tool と同じ書き方
+@shop_tools.tool(
+    "shop_status",
+    title="Shop status",
+    description="Return the status of the shop.",
+    input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+    annotations=READ_ONLY,
+)
+def shop_status(arguments: dict) -> dict:
+    return load_status()
+
+
+# 資源と、資源の template。公式の SDK の MCPServer.resource と同じ書き方
+@shop_tools.resource("ui://shop/items-{version}.html", mime_type=MCP_APP_MIME_TYPE)
+def earlier_items_view(version: str) -> str:
+    return ITEMS_VIEW_HTML
+```
+
+`@toolset.tool(name=None, *, title, description, input_schema, annotations, meta)` は、
+`input_schema` があるかどうかで動きが決まります。どちらも元の関数をそのまま返します。SDK の
+`MCPServer.tool` が受ける `icons` と `structured_output`、`MCPServer.resource` が受ける `icons`、
+`annotations`、`security` は、受けません。
+
+| | `input_schema` あり | `input_schema` なし |
+|---|---|---|
+| 引数 | 検証済みの dict 1 つ | 関数の signature のとおり。`Context` の引数も使える |
+| 戻り値 | dict か `ToolResult` | SDK の決まりのとおり（`dict[str, Any]` なら `structuredContent` にも入る。`CallToolResult` もよい） |
+| `description` | 必須 | なければ docstring |
+| 接続 | 受け取らない | `ctx.request_context.lifespan_context` |
+| 結果の text と画像の上限 | 既定の mount と同じ（`tool_result_text`、`tool_image_max_bytes`） | SDK のまま |
+| 想定外の例外 | `Error executing tool <name>`。中身は[記録](#記録に残るもの)にだけ出す | 同じ |
+| 文を見せる例外 | `shown_errors` の型 | SDK の `ToolError`（SDK が前に `Error executing tool <name>: ` を付ける） |
+
+まとまりの決まり（`Toolset(name, *, ...)`）:
+
+- `connection`: tool が要る接続の型。`None` なら、接続は要らない。
+- `shown_errors`: `input_schema` のある tool で、文を client に見せてよい例外の型の並び。それ以外の
+  例外の文は、接続先や SQL を含みうるので外に出さない（`@mcp_tool` は、どの例外の文も返す）。
+  子の型も含むので、この用途専用の型を書く。`ValueError` を書くと、その子である pydantic の
+  `ValidationError` の文（入力の値を含む）も見える。
+- `argument_errors`: 型から作った schema に引数が合わなかったときに、client に見せる文を作る
+  関数。tool の名前と pydantic の `ValidationError` を受け取る。`None` なら SDK の文。
+- `require_marks`: 真なら、`title` と `annotations` のない tool の登録を `ValueError` で断る。
+
+同じ名前の tool、同じ URI の資源、`input_schema` があって `description` のない tool の登録は、
+`ValueError` になります。`input_schema` は `"type": "object"` を持つ dict、`meta` は dict で、違えば
+`ValueError` か `TypeError` になります。登録したものは `toolset.tools`（名前で引ける）と
+`toolset.resources`（URI で引ける）で見られます。server は、組み立てるときに登録されている
+ものを使うので、登録は import のときに済ませてください。
+
+#### 窓口を組み立てる
+
+`Part` が、まとまり 1 つをその窓口でどう出すかを決めます。
+
+```python
+# mine_py/entries.py
+from contextlib import asynccontextmanager
+
+from fast_domain.ai.config import McpMount
+from fast_domain.ai.entry import Part, build_entry, build_server
+
+
+def connect_to(shop: str):
+    @asynccontextmanager
+    async def connect():
+        async with ShopClient(shop) as client:
+            yield client
+
+    return connect
+
+
+def create_shop_mount(mount: McpMount):
+    """McpMount.app_factory: 店舗ごとの窓口。"""
+    shop = mount.params["shop"]
+    return build_entry(
+        mount.name,
+        [Part(shop_tools, connect=connect_to(shop))],
+        instructions=f"Answer about the shop {shop}.",
+    )
+
+
+def create_default_server():
+    """config.ai.server_factory: 既定の mount と stdio の窓口。"""
+    return build_server(
+        "mine-py",
+        [Part(own_tools), Part(shop_tools, connect=connect_to("trial"), only=["search_items"])],
+    )
+```
+
+- `build_server(name, parts, *, title=None, icons=None, instructions=None)` は low-level の
+  MCP `Server` を返す。`build_entry(...)` は同じ引数で、`McpMount.app_factory` が返す
+  `(asgi_app, lifespan)` を返す。載せ方は既定の mount と同じ（stateless、JSON 応答、Host の検査は
+  しない）。
+- `Part(toolset, connect=None, only=None, around=None)`
+  - `connect`: 引数のない関数で、接続を渡す async context manager を返す。窓口が動いている間、
+    1 つだけ開き、その窓口の呼び出しで共有する。
+  - `only`: 出す tool の名前（この順に並ぶ）。書くと、資源はその tool が指す画面
+    （`meta` の `ui.resourceUri`）だけになり、template はその URI に合うもの（前の版の画面）だけに
+    なる。ほかの資源は、読むこともできない。tool が `ctx.read_resource` で読むのも失敗する。
+  - `around`: 引数のない関数で、普通の context manager を返す。その `Part` の tool の呼び出しと
+    資源の読み取りの間だけ保つ（ログに店舗の印を付けるなど）。event loop の上で動くので、待つ
+    処理を書かない。例外を握りつぶさない（片付けは `finally` に書く）。型から schema を作る tool の
+    `MCPError` と、資源の読み取りの失敗は、ここを通って client に返る。ほかの tool の例外は、この中で
+    応答に変わるので、届かない。
+- tool から見える接続は、自分の `Part` のものだけ。接続の要らないまとまりの tool には `None` に
+  見える。同じまとまりを何個の窓口で使ってもよく、窓口どうしで状態を共有しない。
+- 型から schema を作る tool か資源を出す窓口は、中に SDK の `MCPServer` を持つ。`MCPServer` は、
+  root logger に handler のないプロセスで作られると、stderr に出す handler を付け、root logger の
+  レベルを INFO にする（SDK の動き）。
+- `title` は、client に見せる名前。窓口の `name` が同じでも、`title` が違えば、起動の誤りの文と
+  記録で見分けられる（`MCP entry 'shop' ('Shop A'): ...`）。
+
+次のときは、窓口とまとまりの名前を挙げた `RuntimeError` で、起動が止まります。
+
+| 条件 | 起きるとき |
+|---|---|
+| `Part` が 1 つもない。`Part` が tool も資源も出さない（登録する module の import 忘れなど） | 組み立て |
+| 接続の要るまとまりに `connect` がない。要らないまとまりに `connect` がある | 組み立て |
+| `connect` か `around` が、関数でない（呼んだ結果の context manager を渡したなど） | 組み立て |
+| `only` に、まとまりにない名前がある。`only` が名前の並びでない | 組み立て |
+| `input_schema` のある tool が、`tools/list` の形にならない（1 つあると、一覧の全体が client に返らない） | 組み立て |
+| 2 つの `Part` に、同じ名前の tool か、同じ URI の資源がある | 組み立て |
+| SDK が tool や資源を受け付けない（引数の型から schema を作れないなど） | 組み立て |
+| `connect` が、async context manager を返さない（`@asynccontextmanager` の付け忘れなど） | lifespan の開始 |
+| `connect` が渡した値が、まとまりの `connection` の型でない | lifespan の開始 |
+
+#### 記録に残るもの
+
+まとまりの tool と資源の失敗は、logger `fast_domain.ai.entry` に、窓口と tool（資源は、登録した URI）の
+名前つきで残ります。
+
+| 起きたこと | 残るもの |
+|---|---|
+| 想定外の例外 | ERROR。例外の文と traceback。資源は、もとの例外のものだけで、SDK が包んだ文（client が読もうとした URI を含む）は書かない |
+| 型から schema を作る tool の `ToolError`、資源の `ResourceError` | INFO。失敗したことだけ。文は残さない |
+| 引数が、型から作った schema に合わない | INFO。引数の名前だけ。値も、dict の引数のキーも残さない |
+| 知らない tool、知らない URI | INFO。client が書いた名前（100 字まで） |
+| `shown_errors` の例外、引数が `input_schema` に合わない | 残らない |
+
+想定外の例外の文を残すのは、原因を追うためです（client には決まった文しか返りません）。DB の例外
+などの文には、行の値が入ることがあります。値を記録に残したくない tool は、例外を自分で受けて、
+値の入らない例外に替えてから投げます（`raise ShopError("query failed") from None`。`from None` が
+ないと、元の例外の文も traceback に出ます）。tool の中の `ctx.read_resource` が想定外の例外で
+落ちたときは、SDK の例外の文を通して、読もうとした URI も traceback に出ます。
+
+#### 既定の mount に使う（`server_factory`）
+
+```python
+def hook_config(config):
+    config.ai.enable = True
+    config.ai.instructions = "Answer from what the tools return."
+    config.ai.server_factory = "mine_py.entries:create_default_server"
+    config.ai.expose_builtin_task_log_tools = False
+    config.ai.expose_builtin_error_log_tools = False
+    return config
+```
+
+- 既定の mount と stdio の両方が、この関数の返す server を使う。起動のたびに 1 回呼ぶ。
+  `config.ai.tool_packages` の import は、その前に済んでいる。
+- 関数は普通の関数（coroutine でない）で、`build_server(...)` の戻り値を返す。形の誤り、import の
+  失敗、関数の例外、`Server` でない戻り値は、起動を `RuntimeError` で止める。
+- `@mcp_tool` / `@mcp_resource` で登録したものが残っていると、起動を `RuntimeError` で止めて名前を
+  挙げる（どこにも出ないため）。組み込みのログツールも同じで、この設定とは一緒に使えない。
+  上の例のように、`expose_builtin_*` を `False` にする。
+- `config.ai.instructions` は、組み立てた server に案内がなければ、その案内になる。両方にあって
+  違うときは、片方を黙って捨てずに `RuntimeError` で止める。
+- factory はコードの構造なので、環境変数では変えられない（`McpMount.app_factory` と同じ）。
+
 ### 動作確認
 
 下流リポジトリでは、まず `CONFIG_HOOK` つきで stdio server が起動できることを確認します。
@@ -522,7 +744,7 @@ Codex などの MCP client から使う場合は、クライアント設定の `
 ### 下流リポジトリ側のテスト観点
 
 - Unit: `mine_py.ai_tools` を import した後、`fast_domain.ai.registry.get_tool()` で
-  期待する tool が登録されること。
+  期待する tool が登録されること。まとまりに登録した tool は `toolset.tools` で確かめる。
 - Unit: handler 関数を直接呼び、入力 dict から既存 service / repository へ正しく委譲すること。
 - Integration: `CONFIG_HOOK` 適用後に `config.ai.get_tool_packages()` が期待する package を返すこと。
 - MCP smoke: in-memory MCP client/server か実 MCP client で `list_tools` と主要 tool call が通ること。
@@ -621,6 +843,12 @@ fast-domain の checkout で開発・テストする場合は、素の `uv sync`
   `tools/list` に出る形と、書かない tool の一覧が変わらないことは `test_server_tools.py`。
   組み込みツールの印は `test_task_log_tools.py` と `test_error_log_tools.py`。2 つの経路で同じ
   ことは `test_modern_protocol.py`、stdio は `test_stdio.py`。
+- まとまりと窓口: 登録の決まりは `tests/unit_tests/ai/test_toolset.py`、組み立て・接続の
+  分離・例外の文・記録・`only`・`around`・資源は `test_entry.py`、SDK の `MCPServer` と同じ応答を
+  返すことは `test_entry_parity.py`（2 つの経路の生の応答を比べる）、`config.ai.server_factory` は
+  `test_server_factory.py`（stdio を含む）。2 つの mount に同じまとまりを出すことと、同じ app の
+  2 回目の起動は `tests/integration_tests/ai/test_entry_mounts.py`（factory は
+  `tests/fixtures/ai_server_factories.py`）。
 - 外部 token の検証: 設定の検証と token の検証は `tests/unit_tests/ai/test_external_auth.py`、
   拒否理由の分類（ログ専用）は `test_external_auth_details.py`。拒否ログの行は
   `tests/integration_tests/ai/test_external_auth_logging.py`。
@@ -1101,6 +1329,11 @@ def create_mount(mount: McpMount) -> tuple[ASGIApp, AsyncContextManager[Any]]: .
 - `app_factory` is trusted configuration, not input: it may be any importable
   module (it is not limited to `config.allowed_package_prefixes`).
 
+`fast_domain.ai.entry.build_entry` returns this pair for a server built from
+toolsets, with the transport settings of the default mount, so a factory can be
+as short as `return build_entry(mount.name, [Part(shop_tools, connect=...)])`
+(see [まとまりと窓口の組み立て](#まとまりtoolsetと窓口の組み立て)).
+
 Recipe for a server built with `mcp.server.mcpserver.MCPServer`: use the session
 manager's `handle_request` as the callable and its `run()` as the context
 manager, with explicit transport security settings. This is the recipe that
@@ -1215,9 +1448,10 @@ the mounted app. It does so on the default mount too.
 row is read or written for an external principal.
 
 The MCP SDK passes the HTTP request to a handler (`ServerRequestContext.request`,
-`ctx.request_context.request` in an `MCPServer` tool), so a tool or a server reads
-the principal with `get_mcp_principal(request.scope)` to write an audit record or
-to show tools per person. The scope is used on purpose: whether a context
+`ctx.request_context.request` in an `MCPServer` tool and in a typed tool of a
+`Toolset`), so a tool or a server reads the principal with
+`get_mcp_principal(request.scope)` to write an audit record or to show tools per
+person. The scope is used on purpose: whether a context
 variable reaches the handler depends on which task the session manager runs it
 in. The state dict is replaced for every request, so a principal never carries
 over. Registry tool handlers keep their signature (`handler(arguments)`) and

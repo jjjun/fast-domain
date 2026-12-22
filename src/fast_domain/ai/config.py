@@ -9,6 +9,8 @@ from urllib.parse import urlsplit
 
 from basekit.discovery import normalize_paths
 
+from fast_domain.ai.factories import split_factory
+
 # RSA family only: ``none`` and HS* can never be configured.
 EXTERNAL_AUTH_ALGORITHMS = ("RS256", "RS384", "RS512", "PS256", "PS384", "PS512")
 
@@ -289,6 +291,11 @@ class AiConfig:
     # (indent=2, non-ASCII escaped, as the 1.x SDK did) or "compact" (no
     # whitespace, characters kept). The structured content is the same.
     tool_result_text: str = field(default=TOOL_RESULT_TEXT_INDENTED)
+    # Builds the server of the default mount and of the stdio entry point:
+    # "package.module:function", called without arguments, returning what
+    # fast_domain.ai.entry.build_server returns. None serves the tools that
+    # @mcp_tool registered.
+    server_factory: str | None = field(default=None)
 
     def get_tool_packages(self) -> list[str]:
         return normalize_paths(self.tool_packages)
@@ -299,7 +306,8 @@ def server_settings_problems(ai: Any) -> list[str]:
 
     ``instructions`` is None or a non-empty string; ``tool_result_text`` is one
     of ``TOOL_RESULT_TEXTS``; ``tool_image_max_bytes`` is an integer (not a
-    bool). Zero or less is valid: no image can be returned.
+    bool). Zero or less is valid: no image can be returned. ``server_factory`` is
+    None or has the shape ``package.module:function`` (startup imports it).
     """
     problems: list[str] = []
     instructions = ai.instructions
@@ -314,4 +322,6 @@ def server_settings_problems(ai: Any) -> list[str]:
     image_max_bytes = ai.tool_image_max_bytes
     if not isinstance(image_max_bytes, int) or isinstance(image_max_bytes, bool):
         problems.append("tool_image_max_bytes must be an integer")
+    if ai.server_factory is not None and split_factory(ai.server_factory) is None:
+        problems.append("server_factory must be 'package.module:function' or None")
     return problems

@@ -63,3 +63,37 @@ def test_http_wiring_reexports_the_startup_functions():
     assert api.register_ai_tools is startup.register_ai_tools
     assert api.validate_server_settings is startup.validate_server_settings
     assert {"register_ai_tools", "validate_server_settings"} <= set(api.__all__)
+
+
+@pytest.mark.parametrize("module", ["toolset", "factories"])
+def test_light_modules_do_not_load_mcp_or_the_http_wiring(module):
+    script = (
+        "import sys\n"
+        f"import fast_domain.ai.{module}\n"
+        "loaded = sorted(\n"
+        "    name for name in sys.modules\n"
+        "    if name == 'mcp'\n"
+        "    or name.startswith(('mcp.', 'fast_domain.ai.api'))\n"
+        ")\n"
+        "assert not loaded, loaded\n"
+    )
+
+    result = _run(script)
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_entry_import_does_not_load_the_http_wiring():
+    script = (
+        "import sys\n"
+        "import fast_domain.ai.entry\n"
+        "loaded = sorted(\n"
+        "    name for name in sys.modules\n"
+        "    if name.startswith('fast_domain.ai.api')\n"
+        ")\n"
+        "assert not loaded, loaded\n"
+    )
+
+    result = _run(script)
+
+    assert result.returncode == 0, result.stderr

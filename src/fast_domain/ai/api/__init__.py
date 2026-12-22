@@ -3,8 +3,8 @@
 Responsibilities (performed once at app startup via ``ai_lifespan``):
 
 1. Validate the server settings (``config.ai.instructions``,
-   ``config.ai.tool_result_text`` and ``config.ai.tool_image_max_bytes``)
-   before anything is registered.
+   ``config.ai.tool_result_text``, ``config.ai.tool_image_max_bytes`` and the
+   shape of ``config.ai.server_factory``) before anything is registered.
 2. Register the built-in task log tools when
    ``config.ai.expose_builtin_task_log_tools`` is true, and the built-in error
    log tools when ``config.ai.expose_builtin_error_log_tools`` and
@@ -27,8 +27,9 @@ this package; they are re-exported here.
 The default mount is registered and started by the same functions as the extra
 mounts (``register_mount`` and ``start_mount`` in ``api/mounts.py``). Its app
 and lifespan come from ``server.create_default_mount``, which builds a fresh
-session manager at every start. The lifespans of the extra mounts are entered
-after the default mount's and left in reverse order.
+server (with ``config.ai.server_factory`` when it is set) and a fresh session
+manager at every start. The lifespans of the extra mounts are entered after the
+default mount's and left in reverse order.
 """
 
 from __future__ import annotations
@@ -112,10 +113,11 @@ async def ai_lifespan(app: Any) -> AsyncIterator[None]:
     """App lifespan for the ai feature.
 
     Setup, then run the factory of every extra mount (before anything starts, so
-    a failing factory is a plain ``RuntimeError``), then start the default mount
-    and every extra mount. They are left in reverse order on shutdown, the
-    default mount last. Every start builds a fresh session manager for the
-    default mount, so a second start of the same app works.
+    a failing factory is a plain ``RuntimeError``), then build and start the
+    default mount, then start every extra mount. They are left in reverse order
+    on shutdown, the default mount last. Every start builds a fresh server and
+    session manager for the default mount, so a second start of the same app
+    works.
     """
     setup_ai_feature(app, config)
     built = build_extra_mounts(config)
