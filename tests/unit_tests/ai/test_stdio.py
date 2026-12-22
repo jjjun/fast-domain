@@ -248,3 +248,28 @@ async def test_memory_transport_lists_and_reads_a_view():
         MCP_APP_MIME_TYPE,
         {"ui": {"prefersBorder": False}},
     )
+
+
+async def test_memory_transport_lists_the_title_and_the_annotations_of_a_tool():
+    from fast_domain.ai.registry import ToolAnnotations
+
+    @mcp_tool(
+        name="annotated_probe_tool",
+        description="A tool that only reads.",
+        input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+        title="Annotated probe",
+        annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False),
+    )
+    def annotated_probe_tool(arguments):
+        return {}
+
+    server = build_mcp_server()
+
+    async with connected_session(server) as (session, _):
+        [tool] = (await session.list_tools()).tools
+
+    assert tool.title == "Annotated probe"
+    assert tool.annotations.model_dump(by_alias=True, exclude_none=True) == {
+        "readOnlyHint": True,
+        "openWorldHint": False,
+    }

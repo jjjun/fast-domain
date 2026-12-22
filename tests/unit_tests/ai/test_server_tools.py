@@ -22,7 +22,7 @@ pytest.importorskip("mcp")
 
 import mcp.types as mcp_types
 
-from fast_domain.ai.registry import ToolImage, ToolResult, mcp_tool
+from fast_domain.ai.registry import ToolAnnotations, ToolImage, ToolResult, mcp_tool
 from fast_domain.ai.server import MCP_SERVER_NAME, build_mcp_server
 from tests.fixtures.ai_server import NO_ARGUMENTS, call, request
 
@@ -71,6 +71,80 @@ async def test_tools_list_of_an_empty_registry_is_empty():
     result = await request("tools/list")
 
     assert result.tools == []
+
+
+async def _listed_tool(**options) -> dict:
+    """The JSON of one tool in ``tools/list``, registered with ``options``."""
+
+    @mcp_tool(
+        name="listed_tool", description="Listed.", input_schema=NO_ARGUMENTS, **options
+    )
+    def listed_tool(arguments):
+        return {}
+
+    [tool] = (await request("tools/list")).tools
+    return tool.model_dump(by_alias=True, exclude_none=True)
+
+
+async def test_tools_list_carries_the_title_and_the_annotations():
+    tool = await _listed_tool(
+        title="A listed tool",
+        annotations=ToolAnnotations(
+            read_only_hint=True, destructive_hint=False, open_world_hint=False
+        ),
+    )
+
+    assert tool == {
+        "name": "listed_tool",
+        "title": "A listed tool",
+        "description": "Listed.",
+        "inputSchema": NO_ARGUMENTS,
+        "annotations": {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "openWorldHint": False,
+        },
+    }
+
+
+@pytest.mark.parametrize(
+    ("annotations", "expected"),
+    [
+        (ToolAnnotations(read_only_hint=False), {"readOnlyHint": False}),
+        (
+            ToolAnnotations(
+                read_only_hint=False,
+                destructive_hint=True,
+                idempotent_hint=True,
+                open_world_hint=True,
+            ),
+            {
+                "readOnlyHint": False,
+                "destructiveHint": True,
+                "idempotentHint": True,
+                "openWorldHint": True,
+            },
+        ),
+    ],
+)
+async def test_tools_list_carries_only_the_hints_that_are_set(annotations, expected):
+    tool = await _listed_tool(annotations=annotations)
+
+    assert tool["annotations"] == expected
+    assert "title" not in tool
+
+
+async def test_a_tool_without_a_title_and_annotations_is_listed_as_before():
+    assert await _listed_tool() == {
+        "name": "listed_tool",
+        "description": "Listed.",
+        "inputSchema": NO_ARGUMENTS,
+    }
+
+
+async def test_the_annotations_type_of_the_sdk_is_refused():
+    with pytest.raises(TypeError, match="fast_domain.ai.registry.ToolAnnotations"):
+        await _listed_tool(annotations=mcp_types.ToolAnnotations(read_only_hint=True))
 
 
 async def test_an_unknown_tool_is_an_error_result():

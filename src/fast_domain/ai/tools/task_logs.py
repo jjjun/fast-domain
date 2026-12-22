@@ -15,6 +15,7 @@ from typing import Any, Dict
 from repom.database import get_reusable_sync_transaction
 
 from fast_domain.ai.registry import mcp_tool
+from fast_domain.ai.tools import READS_LOGS
 from fast_domain.invoke.health import (
     DEFAULT_HEALTH_WINDOW_COUNT,
     DEFAULT_HEALTH_WINDOW_HOURS,
@@ -130,6 +131,7 @@ def _build_filter_params(arguments: Dict[str, Any]) -> TaskLogFilterParams:
         },
         "additionalProperties": False,
     },
+    annotations=READS_LOGS,
 )
 def list_task_logs(arguments: Dict[str, Any]) -> Dict[str, Any]:
     filter_arguments = dict(arguments)
@@ -181,6 +183,7 @@ def list_task_logs(arguments: Dict[str, Any]) -> Dict[str, Any]:
         "required": ["log_id"],
         "additionalProperties": False,
     },
+    annotations=READS_LOGS,
 )
 def get_task_log(arguments: Dict[str, Any]) -> Dict[str, Any]:
     log_id = int(arguments["log_id"])
@@ -227,6 +230,7 @@ def get_task_log(arguments: Dict[str, Any]) -> Dict[str, Any]:
         },
         "additionalProperties": False,
     },
+    annotations=READS_LOGS,
 )
 def summarize_task_log_failures(arguments: Dict[str, Any]) -> Dict[str, Any]:
     params = _build_filter_params({"task_name": arguments.get("task_name")})
@@ -301,6 +305,7 @@ def summarize_task_log_failures(arguments: Dict[str, Any]) -> Dict[str, Any]:
         },
         "additionalProperties": False,
     },
+    annotations=READS_LOGS,
 )
 def list_task_health(arguments: Dict[str, Any]) -> Dict[str, Any]:
     return get_task_health_payload(

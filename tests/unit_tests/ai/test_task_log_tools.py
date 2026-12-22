@@ -21,6 +21,25 @@ from fast_domain.ai.tools.task_logs import (
 from fast_domain.invoke.repository import TaskLogRepository
 
 
+def test_the_tools_are_annotated_as_read_only(isolated_registry):
+    from importlib import import_module, reload
+
+    from fast_domain.ai.registry import ToolAnnotations, get_registered_tools
+    from fast_domain.ai.tools import READS_LOGS
+
+    reload(import_module("fast_domain.ai.tools.task_logs"))
+
+    assert READS_LOGS == ToolAnnotations(
+        read_only_hint=True, destructive_hint=False, open_world_hint=False
+    )
+    assert {tool.name: tool.annotations for tool in get_registered_tools()} == {
+        "list_task_logs": READS_LOGS,
+        "get_task_log": READS_LOGS,
+        "summarize_task_log_failures": READS_LOGS,
+        "list_task_health": READS_LOGS,
+    }
+
+
 def _seed_logs() -> dict[str, int]:
     """Create a small set of task logs and return name -> id."""
     ids: dict[str, int] = {}

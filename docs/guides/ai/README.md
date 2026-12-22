@@ -102,8 +102,10 @@ fast_domain/ai/
     └── error_logs.py    # 組み込みの読み取り専用エラーログツール
 ```
 
-- **registry.py**: `ToolDefinition`（name / description / input_schema / handler / meta）と
-  `@mcp_tool(...)` を提供。登録は name をキーにした冪等更新（再 import で重複しない）。
+- **registry.py**: `ToolDefinition`（name / description / input_schema / handler / meta /
+  title / annotations）と `@mcp_tool(...)` を提供。登録は name をキーにした冪等更新
+  （再 import で重複しない）。tool の印は `ToolAnnotations`
+  （[ツールの印と表示名](#ツールの印と表示名annotations--title) 参照）。
   画像や `_meta` を返す handler のための `ToolResult` / `ToolImage`、MCP Apps の画面などの
   資源を登録する `ResourceDefinition` と `@mcp_resource(...)` もここにある（ただの dataclass）。
   MCP ライブラリに依存しない。
@@ -154,6 +156,11 @@ MCP ツールは薄い presentation adapter です。リポジトリへ直接ア
   ヘルスロールアップを返す。各行には `api_enabled` も含まれる。`get_task_log` で
   個別に掘り下げる前のトリアージ用。
 
+4 つとも、読むだけの印（`fast_domain.ai.tools.READS_LOGS`。`readOnlyHint` が真、
+`destructiveHint` と `openWorldHint` が偽）が付いています。client は確認なしで呼ぶことが
+あるので、`include_raw=true` の生データの歯止めを client の確認に頼らないでください
+（[ツールの印と表示名](#ツールの印と表示名annotations--title) 参照）。
+
 ### 組み込みの読み取り専用エラーログツール
 
 `config.ai.expose_builtin_error_log_tools` と `config.errorlog.enable` が
@@ -165,6 +172,8 @@ MCP ツールは薄い presentation adapter です。リポジトリへ直接ア
   生データを `raw` に返す。
 - `summarize_errors`: 直近のエラーを信頼できるフィールド（`source` / `kind` /
   route template など）で集計する。
+
+3 つとも、タスクログツールと同じ読むだけの印が付いています。
 
 ミューテーション系ツール（再実行など）と mine-py 固有ツールは本 feature の対象外です。
 
@@ -257,10 +266,15 @@ from . import task_logs  # noqa: F401
 
 ```python
 # mine_py/ai_tools/domain_tools.py
-from fast_domain.ai.registry import mcp_tool
+from fast_domain.ai.registry import ToolAnnotations, mcp_tool
+
+READ_ONLY = ToolAnnotations(
+    read_only_hint=True, destructive_hint=False, open_world_hint=False
+)
 
 @mcp_tool(
     name="mine_py_get_item_summary",
+    title="Item summary",
     description="Return a compact summary for a mine-py item.",
     input_schema={
         "type": "object",
@@ -270,6 +284,7 @@ from fast_domain.ai.registry import mcp_tool
         "required": ["item_id"],
         "additionalProperties": False,
     },
+    annotations=READ_ONLY,
 )
 def get_item_summary(arguments: dict) -> dict:
     item_id = int(arguments["item_id"])
@@ -295,6 +310,55 @@ def get_item_summary(arguments: dict) -> dict:
   REST と別の business logic を再実装しない。
 - ローカル専用の stdio は admin JWT を要求しない。破壊的なミューテーション系ツールを
   追加する場合は、下流リポジトリ側で明示的な安全策と運用ルールを設計する。
+
+### ツールの印と表示名（annotations / title）
+
+`@mcp_tool` の `annotations` には、その tool が環境に何をするかの印（MCP の
+`ToolAnnotations`）を、`title` には、人に見せる表示名を書けます。どちらも `tools/list` で
+client に渡ります。書き方は [最小手順](#最小手順) の例のとおりで、印は定数にして
+使い回せます。
+
+| `ToolAnnotations` の項目 | `tools/list` での名前 | `True` の意味 | 送らないときの MCP の既定 |
+|---|---|---|---|
+| `read_only_hint`（必須） | `readOnlyHint` | 環境を変えない | `false` |
+| `destructive_hint` | `destructiveHint` | 消す・上書きすることがある（`False` は、足すだけ） | `true` |
+| `idempotent_hint` | `idempotentHint` | 同じ引数で繰り返し呼んでも、それ以上は何も変わらない | `false` |
+| `open_world_hint` | `openWorldHint` | 相手の決まっていない外の世界に触れる（web 検索など。`False` は、自分の DB のように相手が決まっている） | `true` |
+
+- `destructive_hint` と `idempotent_hint` が意味を持つのは、`read_only_hint=False` のときだけ。
+- 書かなければ、今までと同じ一覧になる（`annotations` も `title` も、キーごと出ない）。
+  書かない項目（`None`）も出ない。警告は出ないので、付け忘れは下流のテストで確かめる。
+- `title` は、一覧の tool の直下の `title` に入る（`annotations.title` ではない）。client が
+  呼ぶときの名前は、今までどおり `name`。
+- 印は client への目安で、認可でも、server の確かめでもない。印と違う動きをする tool を、
+  fast-domain は見つけも止めもしない。使ってよい人と引数の確かめは、今までどおり guard と
+  handler で行う。
+- 確認を出すかどうかは client が決める。ChatGPT は、`readOnlyHint` のない tool を書き込みとして
+  扱い、書き込みの前には、既定で利用者に確認を求める（OpenAI の説明。2026-12-22 に確認）。
+  `true` なら確認が出ない、とまでは書かれていない。
+- 読むだけの印を付けると、client の確認が減ることがある。確認を、データの持ち出しの歯止めと
+  数えない。確認がなくても渡してよいデータだけを返す。
+- 登録した tool の印なので、`build_mcp_server()` の server（既定の mount と stdio）に効く。
+  `config.ai.mounts` の mount が自分で組み立てた server には及ばない。
+- 変えたら、アプリを起動し直し、client の側で tool の一覧を読み直す。
+
+`read_only_hint` は、実際の動きに合わせて決めます。
+
+- OpenAI の決まりでは、`readOnlyHint: true` は、環境を変えない取得・計算・下見の tool。成果物の
+  保存、状態を持つ仕事の開始、作業のキュー入れは `false`。
+- 呼び出しの時間や回数だけの記録（計測）を書き込みに数えるかは、公式に決まりがないので、下流が
+  決める。読んだ結果を残して次の答えに使う tool は、`False` にする。
+
+書き間違いは、tool を定義したとき（ふつうは `tool_packages` の import のとき）に例外になり、
+その tool は登録されず、起動が失敗します。
+
+| 書き方 | 例外 |
+|---|---|
+| `ToolAnnotations` に `read_only_hint` がない、または知らない項目がある | `TypeError`（Python の引数の誤り） |
+| 印の値が `bool` でない | `TypeError`: `ToolAnnotations.<項目> must be a bool or None, got <型名>`（`read_only_hint` は `must be a bool`） |
+| `read_only_hint=True` と `destructive_hint=True` の組 | `ValueError`: `ToolAnnotations: read_only_hint=True contradicts destructive_hint=True` |
+| `annotations` が dict や、SDK の `mcp.types.ToolAnnotations` | `TypeError`: `MCP tool '<name>': annotations must be a fast_domain.ai.registry.ToolAnnotations or None, got <型名>` |
+| `title` が空、空白だけ、または文字列でない | `ValueError`: `MCP tool '<name>': title must be a non-empty string or None` |
 
 ### Server の案内（instructions）
 
@@ -553,6 +617,10 @@ fast-domain の checkout で開発・テストする場合は、素の `uv sync`
 - 画面（MCP Apps）: 資源の登録、一覧と中身、知らない URI と読む関数の失敗、tool と結果の
   `meta`、資源がないときに何も出さないことは `tests/unit_tests/ai/test_server_ui.py`。
   2 つの経路で同じことは `test_modern_protocol.py`、stdio は `test_stdio.py`。
+- tool の印と表示名（`annotations` / `title`）: 値の検査と、登録に残ることは `test_registry.py`、
+  `tools/list` に出る形と、書かない tool の一覧が変わらないことは `test_server_tools.py`。
+  組み込みツールの印は `test_task_log_tools.py` と `test_error_log_tools.py`。2 つの経路で同じ
+  ことは `test_modern_protocol.py`、stdio は `test_stdio.py`。
 - 外部 token の検証: 設定の検証と token の検証は `tests/unit_tests/ai/test_external_auth.py`、
   拒否理由の分類（ログ専用）は `test_external_auth_details.py`。拒否ログの行は
   `tests/integration_tests/ai/test_external_auth_logging.py`。

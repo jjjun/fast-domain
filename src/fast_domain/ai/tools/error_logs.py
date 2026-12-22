@@ -9,6 +9,7 @@ from typing import Any
 from repom.database import get_reusable_sync_transaction
 
 from fast_domain.ai.registry import mcp_tool
+from fast_domain.ai.tools import READS_LOGS
 from fast_domain.errorlog.repository import ErrorLogFilterParams, ErrorLogRepository
 from fast_domain.errorlog.views import (
     raw_error_log_view,
@@ -64,6 +65,7 @@ def _params(arguments: dict[str, Any]) -> ErrorLogFilterParams:
         },
         "additionalProperties": False,
     },
+    annotations=READS_LOGS,
 )
 def list_error_logs(arguments: dict[str, Any]) -> dict[str, Any]:
     offset = max(int(arguments.get("offset", 0)), 0)
@@ -98,6 +100,7 @@ def list_error_logs(arguments: dict[str, Any]) -> dict[str, Any]:
         "required": ["log_id"],
         "additionalProperties": False,
     },
+    annotations=READS_LOGS,
 )
 def get_error_log(arguments: dict[str, Any]) -> dict[str, Any]:
     log_id = int(arguments["log_id"])
@@ -124,6 +127,7 @@ def get_error_log(arguments: dict[str, Any]) -> dict[str, Any]:
         },
         "additionalProperties": False,
     },
+    annotations=READS_LOGS,
 )
 def summarize_errors(arguments: dict[str, Any]) -> dict[str, Any]:
     with get_reusable_sync_transaction() as session:

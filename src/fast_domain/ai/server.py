@@ -30,6 +30,7 @@ from mcp.shared.exceptions import MCPError
 from fast_domain import get_fast_domain_logger
 from fast_domain.ai.config import TOOL_RESULT_TEXT_COMPACT
 from fast_domain.ai.registry import (
+    ToolAnnotations,
     ToolImage,
     ToolResult,
     get_registered_resources,
@@ -143,6 +144,23 @@ def _error_result(message: str) -> mcp_types.CallToolResult:
     )
 
 
+def _tool_annotations(
+    annotations: ToolAnnotations | None,
+) -> mcp_types.ToolAnnotations | None:
+    """The annotations of a tool as the SDK's type.
+
+    None stays None: an empty SDK object would be sent as ``"annotations": {}``.
+    """
+    if annotations is None:
+        return None
+    return mcp_types.ToolAnnotations(
+        read_only_hint=annotations.read_only_hint,
+        destructive_hint=annotations.destructive_hint,
+        idempotent_hint=annotations.idempotent_hint,
+        open_world_hint=annotations.open_world_hint,
+    )
+
+
 async def _list_tools(
     ctx: ServerRequestContext[Any],
     params: mcp_types.PaginatedRequestParams | None,
@@ -152,8 +170,10 @@ async def _list_tools(
         tools=[
             mcp_types.Tool(
                 name=definition.name,
+                title=definition.title,
                 description=definition.description,
                 input_schema=definition.input_schema,
+                annotations=_tool_annotations(definition.annotations),
                 _meta=definition.meta,
             )
             for definition in get_registered_tools()

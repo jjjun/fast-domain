@@ -647,3 +647,45 @@ def test_the_meta_of_a_result_reaches_the_client_on_both_paths(view, mcp):
             "mimeType": "image/jpeg",
         }
         assert result["structuredContent"] == {"found": True}
+
+
+# --- titles and annotations --------------------------------------------------------
+
+
+@pytest.fixture
+def annotated_tool(tools):
+    """A tool with a title and annotations, registered before the app starts."""
+    registry.register_tool(
+        registry.ToolDefinition(
+            name="annotated_tool",
+            description="Annotated.",
+            input_schema={"type": "object", "properties": {}},
+            handler=_echo,
+            title="An annotated tool",
+            annotations=registry.ToolAnnotations(
+                read_only_hint=True, destructive_hint=False, open_world_hint=False
+            ),
+        )
+    )
+
+
+def test_the_title_and_the_annotations_are_listed_on_both_paths(annotated_tool, mcp):
+    for listing in (mcp.modern("tools/list"), mcp.legacy("tools/list")):
+        assert listing.status_code == 200
+        tools = {tool["name"]: tool for tool in listing.json()["result"]["tools"]}
+        assert tools["annotated_tool"] == {
+            "name": "annotated_tool",
+            "title": "An annotated tool",
+            "description": "Annotated.",
+            "inputSchema": {"type": "object", "properties": {}},
+            "annotations": {
+                "readOnlyHint": True,
+                "destructiveHint": False,
+                "openWorldHint": False,
+            },
+        }
+        assert tools["echo_tool"] == {
+            "name": "echo_tool",
+            "description": "Test tool echo_tool.",
+            "inputSchema": _ECHO_SCHEMA,
+        }

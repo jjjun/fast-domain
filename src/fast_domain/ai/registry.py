@@ -11,7 +11,7 @@ registry is independent of the underlying MCP library: only the server bridge
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field, fields
 from typing import Any, Awaitable, Callable, Dict, Union
 
 # The MIME type of an MCP App view: an HTML resource a client renders in a
@@ -61,12 +61,59 @@ ToolReturn = Union[Dict[str, Any], ToolResult]
 ToolHandler = Callable[[Dict[str, Any]], Union[ToolReturn, Awaitable[ToolReturn]]]
 
 
+@dataclass(frozen=True, kw_only=True)
+class ToolAnnotations:
+    """What a tool does to its environment: the hints of ``tools/list``.
+
+    ``read_only_hint``: the tool does not modify its environment.
+    ``destructive_hint``: it may delete or overwrite something, not only add.
+    ``idempotent_hint``: calling it again with the same arguments changes
+    nothing more. ``open_world_hint``: it reaches an open set of external
+    entities (the web, for example) and not a closed one (this application's
+    database). MCP gives the destructive and idempotent hints a meaning only
+    when ``read_only_hint`` is False.
+
+    A hint that is None is not sent, and the client assumes the MCP default:
+    destructive, not idempotent, open world. ``read_only_hint`` is required,
+    so that annotations never leave out what a client looks at first.
+
+    These are hints for the client, for example to decide when it asks its
+    user for a confirmation. The server enforces none of them: they replace no
+    check in the handler and no authorization.
+    """
+
+    read_only_hint: bool
+    destructive_hint: bool | None = None
+    idempotent_hint: bool | None = None
+    open_world_hint: bool | None = None
+
+    def __post_init__(self) -> None:
+        for item in fields(self):
+            value = getattr(self, item.name)
+            required = item.name == "read_only_hint"
+            if isinstance(value, bool) or (value is None and not required):
+                continue
+            expected = "a bool" if required else "a bool or None"
+            raise TypeError(
+                f"ToolAnnotations.{item.name} must be {expected}, "
+                f"got {type(value).__name__}"
+            )
+        if self.read_only_hint and self.destructive_hint:
+            raise ValueError(
+                "ToolAnnotations: read_only_hint=True contradicts destructive_hint=True"
+            )
+
+
 @dataclass(frozen=True)
 class ToolDefinition:
     """A single MCP tool: its metadata plus the handler that runs it.
 
     ``meta`` is the tool's ``_meta`` in ``tools/list`` (for example
     ``{"ui": {"resourceUri": "ui://..."}}`` to name the view of an MCP App).
+    ``title`` is the name a client shows to people, and ``annotations`` says
+    what the tool does to its environment. Without them the tool is listed
+    without a title and without annotations. A bad value is refused here, when
+    the tool is defined: in ``tools/list`` it would fail the whole listing.
     """
 
     name: str
@@ -74,6 +121,24 @@ class ToolDefinition:
     input_schema: Dict[str, Any]
     handler: ToolHandler
     meta: Dict[str, Any] | None = None
+    title: str | None = field(default=None, kw_only=True)
+    annotations: ToolAnnotations | None = field(default=None, kw_only=True)
+
+    def __post_init__(self) -> None:
+        if self.title is not None and not (
+            isinstance(self.title, str) and self.title.strip()
+        ):
+            raise ValueError(
+                f"MCP tool '{self.name}': title must be a non-empty string or None"
+            )
+        if self.annotations is not None and not isinstance(
+            self.annotations, ToolAnnotations
+        ):
+            raise TypeError(
+                f"MCP tool '{self.name}': annotations must be a "
+                "fast_domain.ai.registry.ToolAnnotations or None, "
+                f"got {type(self.annotations).__name__}"
+            )
 
 
 # A resource reader returns the resource's content: text (HTML, JSON...) or
@@ -121,12 +186,15 @@ def mcp_tool(
     input_schema: Dict[str, Any],
     *,
     meta: Dict[str, Any] | None = None,
+    title: str | None = None,
+    annotations: ToolAnnotations | None = None,
 ) -> Callable[[ToolHandler], ToolHandler]:
     """Decorator that registers the wrapped handler as an MCP tool.
 
     The wrapped function is returned unchanged so it stays directly callable
     (useful for unit tests that exercise the handler without the MCP layer).
-    ``meta`` is the tool's ``_meta`` in ``tools/list``.
+    ``meta`` is the tool's ``_meta`` in ``tools/list``, ``title`` its display
+    name and ``annotations`` its hints for the client (``ToolAnnotations``).
     """
 
     def decorator(handler: ToolHandler) -> ToolHandler:
@@ -137,6 +205,8 @@ def mcp_tool(
                 input_schema=input_schema,
                 handler=handler,
                 meta=meta,
+                title=title,
+                annotations=annotations,
             )
         )
         return handler
