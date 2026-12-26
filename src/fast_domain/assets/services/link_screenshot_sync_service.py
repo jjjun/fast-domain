@@ -2,14 +2,11 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
-from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterator, Mapping, Optional
+from typing import Optional
 
-import httpx
 from sqlalchemy.orm import Session
 
 from fast_domain.assets.models.asset_item import AssetItemModel, AssetType
@@ -44,37 +41,10 @@ from fast_domain.assets.services.sync_item_persistence import (
     rollback_mark_failure_and_return,
 )
 from fast_domain.config import config as fast_domain_config
-from fast_domain.egress.config import EGRESS_PROFILE_ASSETS
-from fast_domain.egress.deadline import ExternalFetchDeadline
-from fast_domain.egress.httpx_client import (
-    build_guarded_async_httpx_client,
-    build_guarded_httpx_client,
-)
 from fast_domain.egress.proxy import ProxyRequiredError
-from fast_domain.egress.url_guard import validate_external_fetch_url
-from fast_domain.redaction import redact_url_userinfo
 
 logger = logging.getLogger(__name__)
 
-_SCREENSHOT_REQUEST_HEADER_ALLOWLIST = {
-    "accept",
-    "accept-language",
-    "referer",
-    "user-agent",
-}
-_SCREENSHOT_RESPONSE_HEADER_BLOCKLIST = {
-    "connection",
-    "content-encoding",
-    "content-length",
-    "keep-alive",
-    "proxy-authenticate",
-    "proxy-authorization",
-    "te",
-    "trailer",
-    "transfer-encoding",
-    "upgrade",
-}
-_SCREENSHOT_ROUTE_METHODS = {"GET", "HEAD"}
 
 class ScreenshotSyncResult:
     """Result of a single screenshot sync attempt."""
@@ -136,7 +106,6 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
         *,
         force: bool = False,
         source: str = "manual",
-        browser=None,
     ) -> ScreenshotSyncResult:
         """Sync screenshot using an already-loaded AssetItemLinkModel."""
         link_asset_id = link.asset_item_id
@@ -156,7 +125,7 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
 
         try:
             self._mark_screenshot_started(link)
-            image_bytes = self._capture_screenshot(link.url, browser=browser)
+            image_bytes = self._capture_screenshot(link.url)
             if image_bytes is None:
                 self._mark_screenshot_failed(
                     link, message="Screenshot capture failed", source=source
@@ -561,225 +530,9 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
     ) -> list[ParallelOutcome[bytes | None]]:
         return self.capture_client.capture_parallel(inputs, parallelism=parallelism)
 
-    def _capture_screenshot(self, url: str, *, browser=None) -> bytes | None:
+    def _capture_screenshot(self, url: str) -> bytes | None:
         """Capture a page screenshot via Playwright. Returns PNG bytes or None on failure."""
-        if browser is not None:
-            return self._capture_screenshot_with_browser(url, browser)
-        return self.capture_client.capture(url, browser=browser)
-
-    @contextmanager
-    def _open_screenshot_browser(self) -> Iterator[object]:
-        with self.capture_client.open_browser() as browser:
-            yield browser
-
-    def _capture_screenshot_with_browser(self, url: str, browser) -> bytes | None:
-        return self.capture_client.capture_with_browser(url, browser)
-
-    def _handle_screenshot_route(self, route: Any, request: Any) -> None:
-        if not self._should_allow_screenshot_request(
-            request.url,
-            request.resource_type,
-        ):
-            route.abort()
-            return
-
-        try:
-            self._fulfill_screenshot_route(route, request)
-        except Exception as exc:
-            logger.warning(
-                "Screenshot route fetch blocked for %s: %s",
-                redact_url_userinfo(request.url),
-                redact_url_userinfo(str(exc)),
-            )
-            route.abort()
-
-    async def _handle_screenshot_route_async(self, route: Any, request: Any) -> None:
-        if not self._should_allow_screenshot_request(
-            request.url,
-            request.resource_type,
-        ):
-            await route.abort()
-            return
-
-        try:
-            await self._fulfill_screenshot_route_async(route, request)
-        except Exception as exc:
-            logger.warning(
-                "Screenshot route fetch blocked for %s: %s",
-                redact_url_userinfo(request.url),
-                redact_url_userinfo(str(exc)),
-            )
-            await route.abort()
-
-    def _fulfill_screenshot_route(self, route: Any, request: Any) -> None:
-        method = str(request.method).upper()
-        if method not in _SCREENSHOT_ROUTE_METHODS:
-            route.abort()
-            return
-
-        cfg = fast_domain_config.assets
-        deadline = ExternalFetchDeadline(cfg.external_fetch_deadline_seconds)
-        deadline.check()
-        with build_guarded_httpx_client(
-            profile=EGRESS_PROFILE_ASSETS,
-            timeout=deadline.httpx_timeout(cfg.screenshot_timeout_seconds),
-            follow_redirects=False,
-            allow_private_networks=cfg.external_fetch_allow_private_networks,
-        ) as client:
-            deadline.check()
-            with client.stream(
-                method,
-                request.url,
-                headers=self._screenshot_request_headers(request.headers),
-            ) as response:
-                deadline.check()
-                body = b""
-                if method != "HEAD":
-                    body = self._read_screenshot_route_body(
-                        response,
-                        max_bytes=cfg.external_fetch_max_response_bytes,
-                        deadline=deadline,
-                    )
-                route.fulfill(
-                    status=response.status_code,
-                    headers=self._screenshot_response_headers(response.headers),
-                    body=body,
-                )
-
-    async def _fulfill_screenshot_route_async(self, route: Any, request: Any) -> None:
-        cfg = fast_domain_config.assets
-        deadline = ExternalFetchDeadline(cfg.external_fetch_deadline_seconds)
-        try:
-            async with asyncio.timeout_at(deadline.expires_at):
-                await self._fulfill_screenshot_route_async_with_deadline(
-                    route,
-                    request,
-                    deadline=deadline,
-                )
-        except TimeoutError as exc:
-            raise httpx.TimeoutException(
-                f"screenshot route exceeded its {deadline.timeout_seconds:g} second deadline"
-            ) from exc
-
-    async def _fulfill_screenshot_route_async_with_deadline(
-        self,
-        route: Any,
-        request: Any,
-        *,
-        deadline: ExternalFetchDeadline,
-    ) -> None:
-        method = str(request.method).upper()
-        if method not in _SCREENSHOT_ROUTE_METHODS:
-            await route.abort()
-            return
-
-        cfg = fast_domain_config.assets
-        deadline.check()
-        async with build_guarded_async_httpx_client(
-            profile=EGRESS_PROFILE_ASSETS,
-            timeout=deadline.httpx_timeout(cfg.screenshot_timeout_seconds),
-            follow_redirects=False,
-            allow_private_networks=cfg.external_fetch_allow_private_networks,
-        ) as client:
-            deadline.check()
-            async with client.stream(
-                method,
-                request.url,
-                headers=self._screenshot_request_headers(request.headers),
-            ) as response:
-                deadline.check()
-                body = b""
-                if method != "HEAD":
-                    body = await self._read_screenshot_route_body_async(
-                        response,
-                        max_bytes=cfg.external_fetch_max_response_bytes,
-                        deadline=deadline,
-                    )
-                await route.fulfill(
-                    status=response.status_code,
-                    headers=self._screenshot_response_headers(response.headers),
-                    body=body,
-                )
-
-    @staticmethod
-    def _screenshot_request_headers(headers: Mapping[str, str]) -> dict[str, str]:
-        return {
-            key: value
-            for key, value in headers.items()
-            if key.lower() in _SCREENSHOT_REQUEST_HEADER_ALLOWLIST
-        }
-
-    @staticmethod
-    def _screenshot_response_headers(headers: Mapping[str, str]) -> dict[str, str]:
-        return {
-            key: str(value)
-            for key, value in headers.items()
-            if key.lower() not in _SCREENSHOT_RESPONSE_HEADER_BLOCKLIST
-        }
-
-    @staticmethod
-    def _read_screenshot_route_body(
-        response: httpx.Response,
-        *,
-        max_bytes: int,
-        deadline: ExternalFetchDeadline | None = None,
-    ) -> bytes:
-        chunks: list[bytes] = []
-        total_size = 0
-        for chunk in response.iter_bytes(chunk_size=None):
-            if deadline is not None:
-                deadline.check()
-            if not chunk:
-                continue
-            total_size += len(chunk)
-            if total_size > max_bytes:
-                raise ValueError("screenshot route response exceeds max size")
-            chunks.append(chunk)
-        if deadline is not None:
-            deadline.check()
-        return b"".join(chunks)
-
-    @staticmethod
-    async def _read_screenshot_route_body_async(
-        response: httpx.Response,
-        *,
-        max_bytes: int,
-        deadline: ExternalFetchDeadline | None = None,
-    ) -> bytes:
-        chunks: list[bytes] = []
-        total_size = 0
-        async for chunk in response.aiter_bytes():
-            if deadline is not None:
-                deadline.check()
-            if not chunk:
-                continue
-            total_size += len(chunk)
-            if total_size > max_bytes:
-                raise ValueError("screenshot route response exceeds max size")
-            chunks.append(chunk)
-        if deadline is not None:
-            deadline.check()
-        return b"".join(chunks)
-
-    def _validate_screenshot_url(self, url: str) -> str:
-        return validate_external_fetch_url(
-            url,
-            allowed_hosts=fast_domain_config.assets.external_fetch_allowed_hosts,
-            allow_private_networks=(
-                fast_domain_config.assets.external_fetch_allow_private_networks
-            ),
-        )
-
-    def _should_allow_screenshot_request(self, url: str, resource_type: str) -> bool:
-        blocked_types = set(fast_domain_config.assets.screenshot_blocked_resource_types)
-        if resource_type in blocked_types:
-            return False
-
-        try:
-            self._validate_screenshot_url(url)
-        except ValueError:
-            return False
-        return True
+        return self.capture_client.capture(url)
 
     def _save_screenshot(self, link: AssetItemLinkModel, image_bytes: bytes) -> str:
         """Save screenshot bytes to disk. Returns the relative storage path."""
