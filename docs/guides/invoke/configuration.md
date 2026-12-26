@@ -173,9 +173,8 @@ config.tasks.enable_tracking = True
 config.tasks.enable_tracking = False
 ```
 
-`True` の場合、`load_tasks_from_config()` は `TrackedExecutor` を使用する `Program` を返します。
-ただし invoke CLI はその `Program` を使わず、`tasks.py` の `namespace` だけを読み取ります。
-CLI 実行を `TaskLog` に記録するには、`invoke.yaml` に
+`load_tasks_from_config()` の返り値は、この設定の値に関係なく `Collection` です。この関数は
+executor を選ばないため、CLI 実行を `TaskLog` に記録するには、`invoke.yaml` に
 `tasks.executor_class: fast_domain.invoke.executor.TrackedExecutor` を指定する必要があります
 （[TaskLog / Tracking ガイド](./tracked_task.md#cli-での-tracking-の有効化) 参照）。CLI では
 `enable_tracking=True` かつ `track=True` の task を記録し、`enable_tracking=False` なら記録しません。

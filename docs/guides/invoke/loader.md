@@ -129,22 +129,17 @@ CLI 用の entry point です。
 
 ```python
 from fast_domain.invoke.loader import load_tasks_from_config
-from invoke import Program
 
-result = load_tasks_from_config()
-ns = result.namespace if isinstance(result, Program) else result
+ns = load_tasks_from_config()
 ```
 
 `fast_domain.invoke` package は `load_tasks_from_config` を re-export しないため、
 `fast_domain.invoke.loader` から import します。
 
-返り値:
+返り値は `load_task_collection_from_config()` が構築した `Collection` で、
+型は `config.tasks.enable_tracking` の値で変わりません。
 
-- `Collection`: `enable_tracking=False` の場合
-- `Program`: `enable_tracking=True` の場合
-
-`tasks.py` は `Program` から `namespace` だけを取り出し、invoke CLI は自前の `Program` を作ります。
-返された `Program` の `TrackedExecutor` は CLI では使われないため、`TaskLog` を記録するには
+この関数は executor を選びません。invoke CLI で `TaskLog` を記録するには、
 `invoke.yaml` の `tasks.executor_class` に `fast_domain.invoke.executor.TrackedExecutor` を
 指定します ([TaskLog / Tracking ガイド](./tracked_task.md#cli-での-tracking-の有効化) 参照)。
 `async def` で宣言した task 本体を CLI で実行する場合も、同じ指定が必要です。指定しないと、

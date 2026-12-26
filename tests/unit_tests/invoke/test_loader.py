@@ -6,7 +6,7 @@ from collections import OrderedDict
 
 import pytest
 from basekit.discovery import DiscoveryFailure
-from invoke import Collection
+from invoke import Collection, Program
 
 from fast_domain.discovery import DiscoveryStrictError
 from fast_domain.invoke import loader, task
@@ -23,17 +23,35 @@ from fast_domain.invoke.registry import _collect_snapshot_from_collection
 class TestLoadTasksFromConfig:
     """Coverage for package-based task loading."""
 
-    def test_load_tasks_attaches_config_when_tracking_is_disabled(self, monkeypatch):
-        """A CLI executor can read config from the Collection namespace."""
+    @pytest.mark.parametrize("enable_tracking", [True, False])
+    def test_load_tasks_returns_a_collection_with_config_attached(
+        self, monkeypatch, enable_tracking
+    ):
+        """The result is a Collection carrying the config, never a Program."""
         from fast_domain.config import config
 
         monkeypatch.setattr(config.tasks, "task_packages", None)
-        monkeypatch.setattr(config.tasks, "enable_tracking", False)
+        monkeypatch.setattr(config.tasks, "enable_tracking", enable_tracking)
 
-        collection = load_tasks_from_config()
+        result = load_tasks_from_config()
 
-        assert isinstance(collection, Collection)
-        assert collection._fast_domain_config is config
+        assert not isinstance(result, Program)
+        assert type(result) is Collection
+        assert result._fast_domain_config is config
+
+    @pytest.mark.parametrize("enable_tracking", [True, False])
+    def test_load_tasks_result_passes_through_program_unwrapping(
+        self, monkeypatch, enable_tracking
+    ):
+        """A tasks.py that unwraps a Program still gets the same Collection."""
+        from fast_domain.config import config
+
+        monkeypatch.setattr(config.tasks, "task_packages", None)
+        monkeypatch.setattr(config.tasks, "enable_tracking", enable_tracking)
+
+        result = load_tasks_from_config()
+
+        assert (result.namespace if isinstance(result, Program) else result) is result
 
     def test_load_tasks_from_config_without_task_packages(self, monkeypatch):
         """No enabled packages should produce an empty collection."""
@@ -44,13 +62,9 @@ class TestLoadTasksFromConfig:
         monkeypatch.setattr(config.arq, "enable", False)
         monkeypatch.setattr(config.assets, "enable", False)
         monkeypatch.setattr(config.info, "enable", False)
-        ns = load_tasks_from_config()
+        collection = load_tasks_from_config()
 
-        from invoke import Program
-
-        collection = ns.namespace if isinstance(ns, Program) else ns
-
-        assert collection is not None
+        assert isinstance(collection, Collection)
         assert len(collection.collections) == 0
 
     def test_get_task_packages_auto_includes_assets_auth_arq_and_info_when_enabled(self):
@@ -77,8 +91,6 @@ class TestLoadTasksFromConfig:
 
     def test_assets_tasks_are_registered_under_assets_namespace(self, monkeypatch):
         """Assets lifecycle tasks should be discoverable under the assets namespace."""
-        from invoke import Program
-
         from fast_domain.config import config
         monkeypatch.setattr(config.tasks, "task_packages", None)
         monkeypatch.setattr(config.tasks, "enable", False)
@@ -86,8 +98,7 @@ class TestLoadTasksFromConfig:
         monkeypatch.setattr(config.arq, "enable", False)
         monkeypatch.setattr(config.info, "enable", False)
         monkeypatch.setattr(config.assets, "enable", True)
-        ns = load_tasks_from_config()
-        collection = ns.namespace if isinstance(ns, Program) else ns
+        collection = load_tasks_from_config()
 
         assert "assets.purge" in collection.task_names
         assert "assets.restore" in collection.task_names
@@ -110,8 +121,6 @@ class TestLoadTasksFromConfig:
 
     def test_arq_tasks_are_only_registered_under_tasks_namespace(self, monkeypatch):
         """Arq worker tasks should not be duplicated at the collection root."""
-        from invoke import Program
-
         from fast_domain.config import config
         monkeypatch.setattr(config.tasks, "task_packages", None)
         monkeypatch.setattr(config.tasks, "enable", True)
@@ -119,8 +128,7 @@ class TestLoadTasksFromConfig:
         monkeypatch.setattr(config.arq, "enable", True)
         monkeypatch.setattr(config.info, "enable", True)
         monkeypatch.setattr(config.assets, "enable", False)
-        ns = load_tasks_from_config()
-        collection = ns.namespace if isinstance(ns, Program) else ns
+        collection = load_tasks_from_config()
 
         assert "worker-start" not in collection.task_names
         assert "worker-start-no-cron" not in collection.task_names

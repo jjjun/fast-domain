@@ -130,8 +130,6 @@ def test_ai_tasks_are_declared_for_the_ai_feature_only():
 
 
 def test_the_doctor_is_registered_as_ai_doctor(monkeypatch):
-    from invoke import Program
-
     from fast_domain.config import config
     from fast_domain.invoke.loader import load_tasks_from_config
 
@@ -143,8 +141,7 @@ def test_the_doctor_is_registered_as_ai_doctor(monkeypatch):
     monkeypatch.setattr(config.assets, "enable", False)
     monkeypatch.setattr(config.ai, "enable", True)
 
-    result = load_tasks_from_config()
-    collection = result.namespace if isinstance(result, Program) else result
+    collection = load_tasks_from_config()
 
     assert "ai.doctor" in collection.task_names
 

@@ -13,7 +13,7 @@ fast-domain は [invoke](https://www.pyinvoke.org/) を使ってタスクを定�
 
 1. `fast_domain.invoke.task` で task を定義する
 2. `config.tasks.task_packages` または feature declaration で task package を解決する
-3. CLI では `load_tasks_from_config()` で `Collection` / `Program` を構築する
+3. CLI では `load_tasks_from_config()` で `Collection` を構築する
 4. API では startup 時に task registry を build し、`/tasks` と `/tasks/{task_name}/run` から参照する
 
 ## タスク定義例
@@ -121,11 +121,9 @@ MCP `list_task_logs` tool.
 
 ```python
 # tasks.py
-from invoke import Program
 from fast_domain.invoke.loader import load_tasks_from_config
 
-result = load_tasks_from_config()
-ns = result.namespace if isinstance(result, Program) else result
+ns = load_tasks_from_config()
 ```
 
 `load_tasks_from_config` は `fast_domain.invoke` から re-export されません。
@@ -138,8 +136,9 @@ uv run invoke backup --destination=/var/backups
 
 ### CLI 実行の TaskLog 記録
 
-invoke CLI は `tasks.py` の `namespace` だけを使い、自前の `Program` を作ります。
-`load_tasks_from_config()` が返す `Program` の `TrackedExecutor` は CLI では使われません。
+`load_tasks_from_config()` は `config.tasks.enable_tracking` の値に関係なく `Collection` を返し、
+executor は選びません。invoke CLI が使う executor は `invoke.yaml` の `tasks.executor_class` で決まり、
+指定がなければ invoke 標準の executor になります。
 CLI 実行を `TaskLog` に記録するには、project root の `invoke.yaml` に次を設定します
 （fast-domain 自身の repo は設定済みです。下流 project でも必要です）。
 

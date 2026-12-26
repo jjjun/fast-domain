@@ -71,17 +71,16 @@ def hook_config(config):
 
 ```python
 # tasks.py
-from invoke import Program
 from fast_domain.invoke.loader import load_tasks_from_config
 
-result = load_tasks_from_config()
-ns = result.namespace if isinstance(result, Program) else result
+ns = load_tasks_from_config()
 ```
 
 ## CLI での Tracking の有効化
 
-invoke CLI は `tasks.py` から `namespace` だけを読み取り、自前の `Program` を作ります。
-`load_tasks_from_config()` が返す `Program` に設定された `TrackedExecutor` は CLI では使われません。
+`load_tasks_from_config()` が返すのは task の `Collection` で、executor の指定を含みません。
+invoke CLI が使う executor は `invoke.yaml` の `tasks.executor_class` で決まり、指定がなければ
+invoke 標準の executor になります。
 CLI 実行を `TaskLog` に記録するには、project root の `invoke.yaml` で executor を指定します。
 
 ```yaml

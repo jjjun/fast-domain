@@ -483,8 +483,8 @@ task package が import でき、期待した task が API 公開対象として
 ### CLI 実行
 
 - `tasks.py` で `load_tasks_from_config()` が task collection を構築する
-- invoke CLI は `tasks.py` の `namespace` だけを使い、自前の `Program` を作る。
-  `load_tasks_from_config()` が返す `Program` の `TrackedExecutor` は使われない
+- `load_tasks_from_config()` は executor を選ばない。invoke CLI が使う executor は
+  `invoke.yaml` の `tasks.executor_class` で決まる
 - `TaskLog` を記録するには、`invoke.yaml` に `TrackedExecutor` を指定する必要がある
   (下の例)
 - `async def` で宣言した task 本体を実行する場合も、同じ指定が必要になる。指定しないと、

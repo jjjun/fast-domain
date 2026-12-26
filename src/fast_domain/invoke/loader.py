@@ -10,7 +10,7 @@ from collections.abc import Mapping
 from typing import Optional
 
 from basekit.discovery import DiscoveryFailure
-from invoke import Collection, Program, Task
+from invoke import Collection, Task
 
 from fast_domain.discovery import (
     load_models_for_discovery,
@@ -61,21 +61,20 @@ def load_task_collection_from_config() -> Collection:
     return collection
 
 
-def load_tasks_from_config() -> Collection | Program:
+def load_tasks_from_config() -> Collection:
     """
     Load invoke tasks from the configured task packages.
+
+    Returns the ``Collection`` with the runtime config attached as
+    ``_fast_domain_config``. The return type does not depend on
+    ``config.tasks.enable_tracking``, and this function does not choose an
+    executor: the invoke CLI takes it from ``tasks.executor_class`` in
+    ``invoke.yaml``.
     """
     from fast_domain.config import config
 
     collection = load_task_collection_from_config()
     collection._fast_domain_config = config
-
-    if config.tasks.enable_tracking:
-        from fast_domain.invoke.executor import TrackedExecutor
-
-        logger.debug("Task tracking enabled, using TrackedExecutor")
-        return Program(namespace=collection, executor_class=TrackedExecutor)
-
     return collection
 
 
