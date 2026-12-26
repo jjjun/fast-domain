@@ -16,6 +16,7 @@ from typing import Any
 
 from fastapi import HTTPException, Request, status
 
+from fast_domain.auth.bearer import read_bearer_token
 from fast_domain.auth.config import ResolvedAuthMount
 from fast_domain.auth.models import UserRole
 from fast_domain.auth.normalization import normalize_tenant
@@ -52,11 +53,9 @@ def extract_stream_auth_tokens(request: Request, mount: ResolvedAuthMount) -> tu
     tokens = []
 
     if auth_config.enable_bearer:
-        header = request.headers.get("authorization")
-        if header and header.lower().startswith("bearer "):
-            bearer_token = header[len("bearer ") :].strip()
-            if bearer_token:
-                tokens.append(bearer_token)
+        bearer_token = read_bearer_token(request)
+        if bearer_token:
+            tokens.append(bearer_token)
 
     if auth_config.enable_cookie:
         cookie_token = request.cookies.get(mount.cookie_name)

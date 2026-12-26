@@ -22,6 +22,7 @@ from fast_domain.auth.config import AuthConfig, ResolvedAuthMount
 from fast_domain.auth.jwt import FastDomainJWTStrategy, is_asymmetric_jwt_algorithm
 from fast_domain.auth.manager import get_user_manager_for
 from fast_domain.auth.models import User
+from fast_domain.auth.mounts import _longest_prefix_mount
 from fast_domain.auth.normalization import normalize_tenant
 
 logger = logging.getLogger(__name__)
@@ -442,12 +443,7 @@ def iter_auth_mounts() -> list[AuthMount]:
 
 def find_auth_mount_for_path(path: str) -> AuthMount | None:
     """Return the registered mount whose base_path is a path-segment prefix of ``path``, if any."""
-    best: AuthMount | None = None
-    for mount in iter_auth_mounts():
-        if path == mount.base_path or path.startswith(f"{mount.base_path}/"):
-            if best is None or len(mount.base_path) > len(best.base_path):
-                best = mount
-    return best
+    return _longest_prefix_mount(iter_auth_mounts(), path)
 
 
 def get_current_active_user_for(tenant: str) -> Callable:

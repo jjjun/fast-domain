@@ -8,8 +8,9 @@ are thin delegations to the functions here.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol, TypeVar
 
 from fast_domain.auth.normalization import normalize_tenant
 
@@ -174,6 +175,30 @@ def _base_path_overlaps(a: str, b: str) -> bool:
     return len(longer) == len(shorter) or longer[len(shorter)] == "/"
 
 
+class _HasBasePath(Protocol):
+    @property
+    def base_path(self) -> str: ...
+
+
+_MountT = TypeVar("_MountT", bound=_HasBasePath)
+
+
+def _longest_prefix_mount(mounts: Iterable[_MountT], path: str) -> _MountT | None:
+    """Return the mount whose ``base_path`` is the longest path-segment prefix of ``path``.
+
+    ``resolve_mount_for_path`` (mounts resolved from an ``AuthConfig``) and
+    ``backend.find_auth_mount_for_path`` (the runtime mount registry) share this
+    rule, which decides which tenant's auth applies to a path. Of several
+    matching mounts with a ``base_path`` of the same length, the first wins.
+    """
+    best: _MountT | None = None
+    for mount in mounts:
+        if path == mount.base_path or path.startswith(f"{mount.base_path}/"):
+            if best is None or len(mount.base_path) > len(best.base_path):
+                best = mount
+    return best
+
+
 def resolve_default_mount(auth: "AuthConfig") -> ResolvedAuthMount:
     """Return the effective settings for the default tenant mount."""
     return ResolvedAuthMount(
@@ -255,12 +280,7 @@ def find_tenant_mount(auth: "AuthConfig", tenant: str) -> TenantMount | None:
 
 def resolve_mount_for_path(auth: "AuthConfig", path: str) -> ResolvedAuthMount | None:
     """Return the mount whose base_path is a path-segment prefix of ``path``, if any."""
-    best: ResolvedAuthMount | None = None
-    for mount in resolve_all_mounts(auth):
-        if path == mount.base_path or path.startswith(f"{mount.base_path}/"):
-            if best is None or len(mount.base_path) > len(best.base_path):
-                best = mount
-    return best
+    return _longest_prefix_mount(resolve_all_mounts(auth), path)
 
 
 def resolve_mount(auth: "AuthConfig", tenant: str | None = None) -> ResolvedAuthMount:

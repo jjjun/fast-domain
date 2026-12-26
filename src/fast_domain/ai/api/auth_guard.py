@@ -30,6 +30,7 @@ from fast_domain.ai.principal import (
     MCP_PRINCIPAL_STATE_KEY,
     McpPrincipal,
 )
+from fast_domain.auth.bearer import read_bearer_token
 
 # The MCP mount is gated by the same role the REST task endpoints require.
 REQUIRED_ROLE = "admin"
@@ -93,7 +94,9 @@ class AuthGuardASGIApp:
 
         bearer = None
         if self.external_auth is not None:
-            token = _bearer_token(request)
+            # Read regardless of ``config.auth.enable_bearer``: that setting
+            # governs fast-domain tokens only.
+            token = read_bearer_token(request)
             if token is not None:
                 # Imported lazily: PyJWT is needed on the HTTP path only.
                 from fast_domain.ai.api.external_auth import classify_bearer
@@ -294,14 +297,3 @@ def _log_unrouted_bearer(
             "with the IdP discovery document (trailing slash)",
             outcome,
         )
-
-
-def _bearer_token(request) -> str | None:
-    """Read ``Authorization: Bearer <token>`` regardless of ``enable_bearer``.
-
-    ``config.auth.enable_bearer`` governs fast-domain tokens only.
-    """
-    header = request.headers.get("authorization")
-    if header and header.lower().startswith("bearer "):
-        return header[len("bearer ") :].strip() or None
-    return None

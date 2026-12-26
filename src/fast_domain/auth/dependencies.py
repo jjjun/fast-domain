@@ -49,23 +49,29 @@ def get_current_user_with_role(required_role: str | UserRole):
     return _get_user
 
 
-def require_any_role(
-    *roles: str | UserRole,
-    include_admin: bool = True,
-):
-    """Require an active user whose role is in an explicit allowlist."""
+def _role_allowlist(
+    roles: tuple[str | UserRole, ...],
+    include_admin: bool,
+) -> list[str]:
+    """Return the normalized, de-duplicated roles a role gate allows, in order."""
     allowed_roles = list(dict.fromkeys(normalize_role(role) for role in roles))
     admin_role = normalize_role(UserRole.ADMIN)
     if include_admin and admin_role not in allowed_roles:
         allowed_roles.append(admin_role)
     if not allowed_roles:
         raise ValueError("At least one role is required")
+    return allowed_roles
 
+
+def _role_gate(user_dependency: Callable, allowed_roles: list[str]):
+    """Build a dependency requiring ``user_dependency``'s user to hold an allowed role.
+
+    ``require_any_role`` and ``require_tenant_role`` share this gate; they
+    differ only in the dependency that resolves the user.
+    """
     allowed_role_set = set(allowed_roles)
 
-    async def _get_user(
-        user: User = Depends(get_current_active_user),
-    ) -> User:
+    async def _get_user(user: User = Depends(user_dependency)) -> User:
         if normalize_role(user.role) not in allowed_role_set:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -77,6 +83,15 @@ def require_any_role(
         return user
 
     return _get_user
+
+
+def require_any_role(
+    *roles: str | UserRole,
+    include_admin: bool = True,
+):
+    """Require an active user whose role is in an explicit allowlist."""
+    allowed_roles = _role_allowlist(roles, include_admin)
+    return _role_gate(get_current_active_user, allowed_roles)
 
 
 def require_tenant(tenant: str):
@@ -157,28 +172,10 @@ def require_tenant_role(
     ``require_any_role``. Unlike ``require_any_role``, ``include_admin``
     defaults to False here because tenant surfaces have no admins.
     """
-    allowed_roles = list(dict.fromkeys(normalize_role(role) for role in roles))
-    admin_role = normalize_role(UserRole.ADMIN)
-    if include_admin and admin_role not in allowed_roles:
-        allowed_roles.append(admin_role)
-    if not allowed_roles:
-        raise ValueError("At least one role is required")
-
-    allowed_role_set = set(allowed_roles)
-    tenant_dependency = require_tenant(tenant)
-
-    async def _get_user(user: User = Depends(tenant_dependency)) -> User:
-        if normalize_role(user.role) not in allowed_role_set:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail=(
-                    "Insufficient permissions. Required roles: "
-                    f"{', '.join(allowed_roles)}"
-                ),
-            )
-        return user
-
-    return _get_user
+    # The roles are checked before the tenant: an invalid allowlist raises
+    # without registering the tenant's stable user dependency.
+    allowed_roles = _role_allowlist(roles, include_admin)
+    return _role_gate(require_tenant(tenant), allowed_roles)
 
 
 # require_admin shares get_current_user_with_role's threshold check for UserRole.ADMIN.

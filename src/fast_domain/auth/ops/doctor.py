@@ -13,6 +13,7 @@ from fast_domain.auth.config import DEFAULT_AUTH_SECRET_KEY
 from fast_domain.auth.jwt import (
     PRIVATE_MATERIAL_FIELDS,
     is_asymmetric_jwt_algorithm,
+    normalize_token_audience,
     public_key_to_jwk,
 )
 from fast_domain.auth.normalization import normalize_role
@@ -136,7 +137,7 @@ def run_auth_doctor(
         _add(diagnostics, "warn", "issuer", "issuer is not configured")
 
     if expected_audience is not None:
-        configured_audiences = _audience_values(auth.access_token_audience)
+        configured_audiences = normalize_token_audience(auth.access_token_audience)
         _add(
             diagnostics,
             "ok" if expected_audience in configured_audiences else "fail",
@@ -254,9 +255,3 @@ def _check_online_jwks(base_url: str, jwks_path: str, timeout_seconds: float) ->
             return Diagnostic("fail", "jwks_endpoint", "JWKS endpoint returned private material")
 
     return Diagnostic("ok", "jwks_endpoint", f"JWKS endpoint returned {len(keys)} public key(s)")
-
-
-def _audience_values(audience: str | list[str] | tuple[str, ...]) -> list[str]:
-    if isinstance(audience, str):
-        return [audience]
-    return list(audience)
