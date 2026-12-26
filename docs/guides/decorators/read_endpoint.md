@@ -454,8 +454,3 @@ def read_task_full(
 - [README](./README.md) - デコレータ概要とOptional Result Pattern
 - [list_endpoint](./list_endpoint.md) - リスト取得
 - [update_endpoint](./update_endpoint.md) - 更新
-
----
-
-**最終更新**: 2025-11-17  
-**バージョン**: 1.0

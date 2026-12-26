@@ -9,9 +9,8 @@ repom 側の一次資料:
 - `submod/repom/docs/guides/repository/order_by_guide.md`（order_by の introspection API）
 - `submod/repom/docs/guides/repository/repository_filter_params_guide.md`（`FilterParams` 本体、`find(params=...)` / `count_by_params()`）
 
-`BaseRepository` が標準で提供するのは `find(params=...)` と `count_by_params(...)` です。
-`find_by_params()` は標準メソッドではなく、リポジトリ側で任意に定義するカスタムメソッド名です
-（[実装パターン](#実装パターンfilterparams--fastapi) 参照）。
+`FilterParams` を使った検索と件数の取得には、`BaseRepository` の `find(params=...)` と
+`count_by_params(...)` を使います（[実装パターン](#実装パターンfilterparams--fastapi) 参照）。
 
 ---
 
@@ -273,5 +272,3 @@ class SmallTaskFilterParams(FilterParams):
 ```
 
 A list field's `Field(max_length=...)` constraint takes precedence over this class default. The limit counts repeated values for that query parameter. Scalar query fields are unaffected.
-
-**最終更新**: 2026-09-29

@@ -199,9 +199,12 @@ def read_users(
 ```
 
 **重要**: 
-- エンドポイントでは `Depends(get_db_session)` でセッションを取得
 - fast-domain が Pattern A/B を自動検出してリポジトリを作成
 - Pattern の違いはリポジトリクラスの定義方法のみ（エンドポイントのコードは同じ）
+- Pattern A/B のどちらを選ぶかは、デコレータのセッションモードとは関係がありません。上の 2 つの例は
+  `session` 引数を宣言する外部セッションモードですが、`session` 引数を宣言しない内部セッションモードでも、
+  どちらの Pattern のリポジトリも同じように使えます。2 つのセッションモードの説明は
+  [Decorators Guide の「セッション管理」](./decorators/README.md#セッション管理) を参照してください。
 
 ---
 
@@ -274,7 +277,8 @@ repom は `repom.database` から session helper を提供しますが、endpoin
 
 1. **Pattern A**: カスタム初期化が不要なら、こちらを使う（シンプル）
 2. **Pattern B**: カスタム設定・複雑な初期化が必要なら、こちらを使う
-3. **エンドポイント**: どちらのパターンでも `Depends(get_db_session)` でセッション取得
+3. **セッションモード**: Pattern A/B の選択とは独立している。どちらのパターンでも、内部セッションモードと
+   外部セッションモードの両方を使える（[Decorators Guide の「セッション管理」](./decorators/README.md#セッション管理)）
 4. **混在OK**: プロジェクト内で両方のパターンを使っても問題なし
 
 ---
@@ -285,7 +289,3 @@ repom は `repom.database` から session helper を提供しますが、endpoin
 - repom Session Patterns: `submod/repom/docs/guides/repository/repository_session_patterns.md`（`submod/repom` が存在する場合）
 - [fast-domain Testing Guide](./testing/README.md)
 - [fast-domain Decorators Guide](./decorators/README.md)
-
----
-
-**最終更新:** 2026-07-24

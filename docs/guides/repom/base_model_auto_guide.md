@@ -751,9 +751,3 @@ def to_dict(self):
 - **BaseRepository & FilterParams**: [../repository_pattern_guide.md](../repository_pattern_guide.md)
 - **order_by / FilterParams の FastAPI 統合**: [order_by_and_filter_params_guide.md](order_by_and_filter_params_guide.md)
 - **Soft Delete Guide**: `submod/repom/docs/guides/model/soft_delete_guide.md`
-
----
-
-**作成日**: 2025-11-15
-**最終更新**: 2026-09-29（実装との差分を修正し、`info` キー・`validator_mixin` などを追記）
-**バージョン**: 統合版 v1.1 (実装整合性チェック完了)

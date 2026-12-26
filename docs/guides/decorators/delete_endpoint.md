@@ -130,7 +130,12 @@ def delete_task(
 
 - **通常のエンドポイント**: 内部セッションモード（シンプル）
 - **複雑なトランザクション**: 外部セッションモード（柔軟）
-- **テスト**: `app.dependency_overrides[get_db_session]` を設定するか、`fast_domain.testing` のクライアントファクトリを使います
+- **テスト**: 外部セッションモードのエンドポイントでは、`app.dependency_overrides[get_db_session]`
+  （非同期エンドポイントでは `get_async_db_session`）を設定するか、`fast_domain.testing` の
+  クライアントファクトリを使って、テスト用のセッションを渡します。内部セッションモードのエンドポイントには
+  `session` パラメータがないため、この dependency override は効きません。内部セッションモードの書き込みは、
+  `bind_global_manager=True` で作った `db_test`（非同期エンドポイントでは `async_db_test`）を要求した
+  テストで rollback されます（[Testing Guide の「Session-less decorator endpoints」](../testing/README.md#session-less-decorator-endpoints) を参照）
 
 ## 🔄 カスタム後処理（Optional Result Pattern）
 
@@ -586,8 +591,3 @@ def restore_task(task_id: int):
 - [README](./README.md) - デコレータ概要とOptional Result Pattern
 - [create_endpoint](./create_endpoint.md) - 作成
 - [update_endpoint](./update_endpoint.md) - 更新
-
----
-
-**最終更新**: 2026-02-02  
-**バージョン**: 1.1 (トランザクション管理改善)

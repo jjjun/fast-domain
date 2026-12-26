@@ -38,7 +38,7 @@ import が repom に戻らないことを機械的に強制しています。
 | `build_order_by_query_depends()` | `BaseRepository`, `AsyncBaseRepository` |
 | | `get_order_by_columns`, `get_order_by_values`, `get_order_by_default_value`, `VirtualColumnError` |
 | | `MatchMode`, `MatchColumn`, `contains_column`, `prefix_column`, `gte_column`, `gt_column`, `lte_column`, `lt_column`（`FilterParams` の `field_to_column` 用） |
-| | `create_repository_instance`, `get_model_from_repository_class` |
+| | `create_repository_instance`, `get_model_from_repository_class`（この 2 つは `repom.repositories` から import する。`repom` のトップレベルからは import できない） |
 
 `BaseRepository` / `AsyncBaseRepository` のサブクラス向けに、次の保護 API は
 安定した拡張ポイントです: `_session_scope`, `_commit_or_flush`,
@@ -83,7 +83,3 @@ src/fast_domain/repom/
 
 repom 側に残る repository / ORM の一次資料は引き続き `submod/repom/docs/guides/` を
 参照してください（`submod/repom` が展開されている環境のみ）。
-
----
-
-**最終更新**: 2026-09-29

@@ -163,7 +163,12 @@ def update_task(
 
 - **通常のエンドポイント**: 内部セッションモード（シンプル）
 - **複雑なトランザクション**: 外部セッションモード（柔軟）
-- **テスト**: `app.dependency_overrides[get_db_session]` を設定するか、`fast_domain.testing` のクライアントファクトリを使います
+- **テスト**: 外部セッションモードのエンドポイントでは、`app.dependency_overrides[get_db_session]`
+  （非同期エンドポイントでは `get_async_db_session`）を設定するか、`fast_domain.testing` の
+  クライアントファクトリを使って、テスト用のセッションを渡します。内部セッションモードのエンドポイントには
+  `session` パラメータがないため、この dependency override は効きません。内部セッションモードの書き込みは、
+  `bind_global_manager=True` で作った `db_test`（非同期エンドポイントでは `async_db_test`）を要求した
+  テストで rollback されます（[Testing Guide の「Session-less decorator endpoints」](../testing/README.md#session-less-decorator-endpoints) を参照）
 
 ## 📦 配列フィールドの処理
 
@@ -488,19 +493,9 @@ def update_task(task_id: int, payload: TaskUpdate):
 
 ### Signature Modification Pattern
 
-このデコレータは `wrapper.__signature__` を変更して、`_updated_result` パラメータをFastAPIのパラメータ検査から隠します。
-
-**理由:**
-1. FastAPIは `inspect.signature()` でエンドポイント関数を解析
-2. PUT/PATCHリクエストでは、デフォルト値を持つパラメータがボディフィールドと解釈される
-3. Pydanticは先頭アンダースコアのフィールド名を拒否（`NameError`）
-
-**解決策:**
-- `wrapper.__signature__` から `_updated_result` を除外
-- FastAPIは変更後のシグネチャを参照
-- デコレータは実行時に `_updated_result` を kwargs 経由で注入
-
-詳細: [Signature Modification Pattern](./README.md#-内部実装ノートfastapi-signature-書き換え)
+このデコレータは、`_updated_result` パラメータを FastAPI が解析するシグネチャから隠し、実行時に値を渡します。
+隠す理由と仕組みは、README の
+[内部実装ノート（FastAPI signature 書き換え）](./README.md#-内部実装ノートfastapi-signature-書き換え) を参照してください。
 
 ## 💡 ベストプラクティス
 
@@ -692,8 +687,3 @@ def update_task(
 - [README](./README.md) - デコレータ概要とOptional Result Pattern
 - [create_endpoint](./create_endpoint.md) - 作成
 - [delete_endpoint](./delete_endpoint.md) - 削除
-
----
-
-**最終更新**: 2026-02-02  
-**バージョン**: 1.1 (トランザクション管理改善)

@@ -30,6 +30,20 @@ def create_task(payload: TaskCreate):
     pass
 ```
 
+### 成功時のステータスコード
+
+`create_endpoint` は成功時のステータスコードを設定しません。`@router.post` に `status_code` を指定しなければ、
+作成に成功したレスポンスのステータスコードは FastAPI の既定値の `200` になります。`201` を返す場合は、
+route 側で `status_code=201` を指定します。
+
+```python
+@router.post("/tasks", response_model=GenericCreateResponse[dict], status_code=201)
+@create_endpoint(TaskRepository)
+def create_task(payload: TaskCreate):
+    """タスクを作成"""
+    pass
+```
+
 ### ユニークフィールド指定
 
 IntegrityErrorが発生した際、より明確なエラーメッセージを返します（現在は先頭のフィールドのみ使用）：
@@ -180,7 +194,12 @@ def create_task(
 
 - **通常のエンドポイント**: 内部セッションモード（シンプル）
 - **複雑なトランザクション**: 外部セッションモード（柔軟）
-- **テスト**: `app.dependency_overrides[get_db_session]` を設定するか、`fast_domain.testing` のクライアントファクトリを使います
+- **テスト**: 外部セッションモードのエンドポイントでは、`app.dependency_overrides[get_db_session]`
+  （非同期エンドポイントでは `get_async_db_session`）を設定するか、`fast_domain.testing` の
+  クライアントファクトリを使って、テスト用のセッションを渡します。内部セッションモードのエンドポイントには
+  `session` パラメータがないため、この dependency override は効きません。内部セッションモードの書き込みは、
+  `bind_global_manager=True` で作った `db_test`（非同期エンドポイントでは `async_db_test`）を要求した
+  テストで rollback されます（[Testing Guide の「Session-less decorator endpoints」](../testing/README.md#session-less-decorator-endpoints) を参照）
 
 ## 📤 結果の構造
 
@@ -528,8 +547,3 @@ def create_task(
 - [README](./README.md) - デコレータ概要とOptional Result Pattern
 - [update_endpoint](./update_endpoint.md) - 更新
 - [delete_endpoint](./delete_endpoint.md) - 削除
-
----
-
-**最終更新**: 2026-02-02  
-**バージョン**: 1.1 (トランザクション管理改善)

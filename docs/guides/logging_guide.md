@@ -1,7 +1,5 @@
 # Logging Guide for fast-domain
 
-**最終更新:** 2026-09-29
-
 ## 方針
 
 fast-domain のロギングは `basekit.logging` を基盤にしています。
@@ -24,7 +22,9 @@ logger = get_fast_domain_logger(__name__)
 
 `basekit.logging.get_logger` を直接呼ぶと `level` の既定値は `DEBUG` です。
 最初の logger 呼び出しでそれを使うと `LOG_LEVEL` が無視されるため、fast-domain 内部では
-`basekit.logging` を直接 import せず、上記の helper を使います。
+`basekit.logging.get_logger` を直接 import せず、上記の helper を使います。
+この規則の対象は `get_logger` です。`basekit.logging` のほかのシンボルは、必要なモジュールで
+import します（[使わない import](#使わない-import) を参照）。
 
 ## ログ名前空間
 
@@ -106,7 +106,19 @@ from basekit.logging import get_logger  # src/fast_domain/__init__.py 以外
 ```
 
 `fast_domain.logging` wrapper は存在しません。`repom.logging` は repom 自身の互換 API として残りますが、fast-domain の logging は `fast_domain.get_fast_domain_logger` を経由して `basekit.logging` を利用します。
-`basekit.logging` の直接 import は `src/fast_domain/__init__.py` に限定されており、`tests/unit_tests/test_logging.py` が他のモジュールでの直接 import を検出します。
+
+`basekit.logging` の `get_logger` を import するのは `src/fast_domain/__init__.py` だけです。
+`tests/unit_tests/test_logging.py` は、それ以外のモジュールにある次の import を検出します。
+
+- `from basekit.logging import get_logger`
+- `from basekit.logging import *`
+- `import basekit.logging` と `from basekit import logging`（モジュールそのものの import）
+
+`get_logger` 以外のシンボルを `from basekit.logging import <名前>` の形で import することは、
+この規則の対象外です。たとえば `src/fast_domain/arq/launcher.py` は、arq ワーカーの出力を日付別の
+ログファイルに書くために `from basekit.logging import DateNamedDailyFileHandler` と書いています。
+
+`repom.logging.get_logger` の import を検出するテストはありません。
 
 ## テストでの扱い
 
@@ -116,8 +128,9 @@ handler、日次ファイル、保持期間の挙動は `basekit` 側の logging
 fast-domain 側では次を確認します。
 
 - `fast_domain.logging` wrapper が存在しないこと
-- fast-domain 内部で `repom.logging.get_logger` を import しないこと
-- `src/fast_domain/__init__.py` 以外で `basekit.logging.get_logger` を直接 import しないこと
+- `src/fast_domain/__init__.py` 以外に、`basekit.logging` の `get_logger` の import、
+  `from basekit.logging import *`、モジュールそのものの import（`import basekit.logging`、
+  `from basekit import logging`）がないこと
 - `get_fast_domain_logger` が `config.log_level`（`LOG_LEVEL`）を logger に適用すること
 - config hook standalone test が通ること
 

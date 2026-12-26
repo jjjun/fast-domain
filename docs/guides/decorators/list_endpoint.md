@@ -108,8 +108,16 @@ async def read_tasks(  # async def に変更するだけ
 
 ### 追加情報の付与
 
+FastAPI は戻り値を `response_model` に通してからレスポンスにします。`response_model` が宣言していない
+トップレベルのキーは、レスポンスから取り除かれます。`GenericListResponse` が宣言しているのは `items` と
+`total` だけなので、`_list_result` にトップレベルのキーを足す場合は、そのキーを宣言したレスポンスモデルを
+`response_model` に指定します。
+
 ```python
-@router.get("/tasks/with_summary", response_model=GenericListResponse[dict])
+class TaskListWithSummaryResponse(GenericListResponse[dict]):
+    summary: dict[str, int]
+
+@router.get("/tasks/with_summary", response_model=TaskListWithSummaryResponse)
 @list_endpoint(TaskRepository)
 def read_tasks_with_summary(
     pagination: dict = Depends(pagination_params),
@@ -124,6 +132,9 @@ def read_tasks_with_summary(
     }
     return _list_result
 ```
+
+`response_model=GenericListResponse[dict]` のままだと、この `summary` はレスポンスに含まれません。
+各アイテムの中に足したキーは、`items` の要素の型が `dict` なのでそのまま残ります（次の例）。
 
 ### 各アイテムの後処理
 
@@ -361,8 +372,3 @@ def read_tasks(
 - [README](./README.md) - デコレータ概要とOptional Result Pattern
 - [read_endpoint](./read_endpoint.md) - 単一アイテム取得
 - [create_endpoint](./create_endpoint.md) - 作成
-
----
-
-**最終更新**: 2025-11-17
-**バージョン**: 1.0

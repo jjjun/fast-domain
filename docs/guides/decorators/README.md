@@ -213,9 +213,11 @@ def read_task(task_id: int, _item_result: dict = None):
 ### 重要な注意事項
 
 これらのパラメータは **FastAPIのシグネチャから隠されています**：
-- ✅ Pydanticバリデーションエラー（先頭アンダースコア）を回避
+- ✅ Pydantic が先頭アンダースコアのフィールド名を拒否して起きるエラーを回避
 - ✅ デコレータが実行時に注入
 - ✅ IDEの警告は無視しても安全
+
+隠す理由と仕組みは [内部実装ノート（FastAPI signature 書き換え）](#-内部実装ノートfastapi-signature-書き換え) を参照してください。
 
 ### パラメータの宣言順序と予約名
 
@@ -232,46 +234,56 @@ def read_task(task_id: int, _item_result: dict = None):
 - 該当レコードがなければ `404`（`detail` は `"<モデル名> not found"`）
 - 外部セッションモードは `session` という名前のパラメータでだけ有効になります（前述）
 
-## 🛠️ 技術的背景
+## 🧠 内部実装ノート（FastAPI signature 書き換え）
 
-### Signature Modification Pattern
+Optional Result Pattern の結果パラメータ（`_updated_result` など）は、デコレータが FastAPI から隠し、
+実行時に値を渡します。ここでは、隠す理由と仕組みを説明します。
 
-デコレータは `wrapper.__signature__` を変更して、結果パラメータをFastAPIのパラメータ検査から隠します。
+### 背景
 
-#### 問題
+FastAPI は `inspect.signature()` でエンドポイント関数のパラメータを調べ、`dict` 型のパラメータを
+リクエストボディとして扱います。結果パラメータを隠さずに route を登録すると、次のようになります。
 
-FastAPI で PUT/PATCH エンドポイントを実装する際：
-
-1. FastAPI は `inspect.signature()` でパラメータを解析
-2. PUT/PATCH では、デフォルト値を持つパラメータをボディフィールドと解釈
-3. Pydantic は先頭アンダースコアのフィールド名を拒否
+- ペイロードを受け取るエンドポイント（POST / PUT / PATCH）では、ボディのパラメータがペイロードと
+  結果パラメータの 2 つになります。FastAPI はこの 2 つをまとめる Pydantic モデルを作りますが、
+  Pydantic は先頭がアンダースコアのフィールド名を受け付けないため、route の登録時に `NameError` になります。
+- ペイロードのないエンドポイント（GET / DELETE）では `NameError` にはなりませんが、結果パラメータが
+  リクエストボディとして OpenAPI に現れます。
 
 ```python
-# これはエラーになる
+# デコレータを付けずに結果パラメータを宣言すると、route の登録時にエラーになる
 @router.put("/tasks/{task_id}")
-def update_task(task_id: int, payload: TaskUpdate, _result: dict = None):
+def update_task(task_id: int, payload: TaskUpdate, _updated_result: dict = None):
     pass
-# NameError: Fields must not use names with leading underscores
+# NameError: Fields must not use names with leading underscores;
+# e.g., use 'updated_result' instead of '_updated_result'.
 ```
 
-#### 解決策
+### 対応パターン
 
-```python
-def _hide_parameter_from_signature(func, param_name, wrapper=None):
-    sig = inspect.signature(func)
-    new_params = [p for n, p in sig.parameters.items() if n != param_name]
-    if wrapper:
-        wrapper.__signature__ = sig.replace(parameters=new_params)
-    return sig
-```
+5 つのデコレータはどれも、`fast_domain.endpoints.base` の `_decorate_endpoint()` でラッパー関数を作ります。
 
-**仕組み:**
-1. オリジナルのシグネチャを保存
-2. 結果パラメータを除外した新しいシグネチャを作成
-3. ラッパー関数のシグネチャを上書き
-4. デコレータが実行時に結果パラメータを kwargs 経由で注入
+1. `_decorate_endpoint()` が、隠す前の元のシグネチャを `inspect.signature()` で取得して保持する
+2. `_hide_parameter_from_signature()` が、結果パラメータを除いたシグネチャを作り、元の関数とラッパー関数の
+   両方の `__signature__` に設定する
+3. FastAPI はラッパー関数の `__signature__` を読むため、結果パラメータは route のパラメータにも
+   OpenAPI にも現れない
+4. リクエストの処理では、保持しておいた元のシグネチャに結果パラメータがあれば、デコレータが結果を `kwargs` に
+   入れて元の関数を呼ぶ。結果パラメータがなければ元の関数は呼ばれず、デコレータが作った結果が返る
 
-詳細: [内部実装ノート（FastAPI signature 書き換え）](#-内部実装ノートfastapi-signature-書き換え)
+この方式により、利用者はシンプルな関数定義を保ちつつ、後処理カスタマイズだけを安全に追加できます。
+
+### なぜこの方式か
+
+- FastAPI のシグネチャ解析と整合する
+- ボイラープレートを最小化できる
+- 既存デコレータ API を維持したまま拡張できる
+
+### 注意
+
+- `__signature__` 操作は Python 標準 `inspect` API の範囲で行う
+- 結果パラメータの命名や、値を渡す条件はデコレータ間で一貫させる
+- 詳細な利用例は `update_endpoint` ガイドを参照
 
 ## 📖 詳細ドキュメント
 
@@ -331,44 +343,6 @@ def read_tasks(...):
 - **[Async Support Guide](../async_support_guide.md)**: 非同期サポートの詳細
 - **[Repository Pattern Guide](../repository_pattern_guide.md)**: Pattern A/B の補足
 - **repom README: `submod/repom/README.md`（`submod/repom` が存在する場合）**: BaseRepository と BaseModel の詳細
-
----
-
-**最終更新**: 2026-02-02  
-**バージョン**: 2.1 (トランザクション管理改善)
-
-
-## 🧠 内部実装ノート（FastAPI signature 書き換え）
-
-`update_endpoint` などで Optional Result Pattern を使う際、`_updated_result` のような隠しパラメータをデコレータが実行時注入します。
-
-### 背景
-
-FastAPI は `inspect.signature()` で関数パラメータを解析します。PUT/PATCH ではデフォルト値付きパラメータがボディ候補として解釈され、
-Pydantic は先頭アンダースコアのフィールド名を拒否するため、そのままだと `NameError` になります。
-
-### 対応パターン
-
-デコレータ側で `wrapper.__signature__` を上書きし、隠しパラメータを FastAPI から見えないようにします。
-
-1. 元シグネチャを取得
-2. 隠しパラメータ（例: `_updated_result`）を除外した新シグネチャを作成
-3. `wrapper.__signature__` に設定
-4. 実行時に `kwargs` 経由で値を注入
-
-この方式により、利用者はシンプルな関数定義を保ちつつ、後処理カスタマイズだけを安全に追加できます。
-
-### なぜこの方式か
-
-- FastAPI のシグネチャ解析と整合する
-- ボイラープレートを最小化できる
-- 既存デコレータ API を維持したまま拡張できる
-
-### 注意
-
-- `__signature__` 操作は Python 標準 `inspect` API の範囲で行う
-- 隠しパラメータの命名や注入条件はデコレータ間で一貫させる
-- 詳細な利用例は `update_endpoint` ガイドを参照
 
 ## Bulk operations
 
