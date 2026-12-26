@@ -24,7 +24,12 @@ class TaskConfig:
     task_log_retention_days: int = field(default=30)
     enable_stale_task_reconciliation: bool = field(default=False)
     stale_task_timeout_grace_seconds: float = field(default=60.0)
+    triage_rule_hooks: list[str] = field(default_factory=list)
 ```
+
+`triage_rule_hooks` は、Task Log Triage に project 固有の rule を追加する callable を、
+dotted path の list で指定する設定です。使い方は
+[Invoke タスク機能ガイドの Task Log Triage](./README.md#task-log-triage) を参照してください。
 
 ## 推奨: task_packages（パッケージベース）
 
@@ -138,11 +143,14 @@ config.tasks.task_packages = None
 
 loader が import する package は、組み込み prefix（`fast_domain.` / `src.` / `app.` /
 `myapp.` / `tasks` / `tests.`）または `config.allowed_package_prefixes`（既定
-`{"fast_domain."}`）に追加した prefix に合うものだけです。範囲外の package は
-basekit の security 検証が `ValueError` を送出します。loader はこの例外を捕捉しないため、
-CLI では `tasks.py` の読み込みが失敗し、API では起動時の `task_registry_lifespan` で失敗して
-app が起動しません。`Failed to import task package ...` の error log は `ModuleNotFoundError`
-などの通常の import 失敗にだけ出ます。下流 project は `config_hook` で prefix を追加します。
+`{"fast_domain."}`）に追加した prefix に合うものだけです。範囲外の package は import されず、
+`ModuleNotFoundError` などの import 失敗と同じ discovery の失敗として扱われます。
+`config.discovery_strict` が `False`（既定値）の場合は、`Failed to import task package ...` を
+error log に記録して、その package の task だけを読み込みません。`True` の場合は
+`DiscoveryStrictError` が送出され、CLI では `tasks.py` の読み込みが失敗し、API では起動時の
+`task_registry_lifespan` で失敗して app が起動しません
+（[ローダーガイド](./loader.md#許可される-package-prefix) 参照）。下流 project は `config_hook` で
+prefix を追加します。
 
 ```python
 def hook_config(config):
@@ -173,6 +181,11 @@ CLI 実行を `TaskLog` に記録するには、`invoke.yaml` に
 `enable_tracking=True` かつ `track=True` の task を記録し、`enable_tracking=False` なら記録しません。
 `resource=` を宣言した task は lock のため tracking 設定に関わらず記録します。API 実行では、
 `mode=async` は `enable_tracking` に関わらず記録し、`mode=sync` は `enable_tracking=False` で記録しません。
+
+`invoke.yaml` の `tasks.executor_class` は、`async def` で宣言した task 本体を CLI で実行するためにも
+必要です。これは `enable_tracking` の値に関係しません。指定しないと、task 本体は実行されないまま、
+`invoke` コマンドが終了コード 0 で終了します
+（[Invoke タスク機能ガイド](./README.md#cli-実行の-tasklog-記録) 参照）。
 
 ## enable_message_logging
 
@@ -402,23 +415,7 @@ def hook_config(config):
 CONFIG_HOOK=mine_py.config_hook:hook_config
 ```
 
-### 2. config.py で直接設定（非推奨）
-
-この方法は推奨しません。fast-domain 本体の `config.py` を編集せず、consumer project では `config_hook` を使ってください。
-
-```python
-# src/fast_domain/config.py
-config = FastDomainConfig()
-config.root_path = str(Path(__file__).parent.parent.parent)
-
-# タスク設定をカスタマイズ
-config.tasks.task_packages = "myapp.tasks"
-config.tasks.enable_tracking = True
-
-config.init()
-```
-
-### 3. プログラムから動的に変更
+### 2. プログラムから動的に変更
 
 ```python
 from fast_domain.config import config
@@ -497,7 +494,9 @@ def hook_config(config):
 basekit discovery による検証:
 - 組み込み prefix と `config.allowed_package_prefixes` で許可されたパッケージのみインポート
   （[許可される package prefix](#許可される-package-prefix) 参照）
-- 許可 prefix 外のパッケージは `ValueError` を送出（通常の import エラーはエラーログに記録）
+- 許可 prefix 外のパッケージはインポートせず、通常の import エラーと同じ discovery の失敗として扱う
+  （`config.discovery_strict` が `False` ならエラーログに記録してそのパッケージを読み飛ばし、
+  `True` なら `DiscoveryStrictError` を送出）
 
 ### 2. Python のインポートシステム活用
 

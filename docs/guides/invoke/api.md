@@ -90,6 +90,14 @@ API 公開対象 task の一覧を返します。
 ]
 ```
 
+`doc` は task の説明です。task 関数に docstring があれば、その docstring が入ります。
+docstring が無く、`@task(help={...})` で引数ごとの説明を指定している場合は、`help` の key と説明を
+`key: 説明` の形の行にして、改行でつないだ文字列が入ります。どちらも無ければ `null` です。
+`@task(help="...")` のように `help` に文字列を指定した task では、docstring があっても、
+その文字列が入ります。ただし、`help` に文字列を指定した task が task package に 1 つでもあると、
+invoke CLI は、invoke の既定の設定では、task の実行でも `invoke --list` でも `AttributeError` で失敗します。
+CLI も使う project では、task の説明を docstring に書いてください。
+
 `include_running` クエリパラメータ (既定 `true`) を `false` にすると、TaskLog とプロセス
 probe による実行中判定を省略します。この場合 `is_running` は常に `false` です。
 一覧だけが必要な poller や UI は `?include_running=false` を指定できます。
@@ -339,11 +347,18 @@ API 経由の実行可否を判別できます。レスポンスは `{"total": N
 curl -H "Authorization: Bearer $TOKEN" "http://localhost:8110/tasks/health?only_anomalies=true"
 ```
 
-各 item は `api_enabled`、`runs` / `successes` / `errors` / `error_rate`、最新 run の `last_status` /
-`last_run_at` / `last_duration_sec` / `last_log_id`、`avg_duration_sec` /
-`max_duration_sec`、`timeout_budget_sec` / `near_timeout`、`has_anomaly`、セミコロン区切りの
-`reason`、最初に確認する log の `worst_log_id` を持ちます。task に宣言した
-`arq_cron` / `arq_random` / `expected_outcome` もそのまま含まれます。
+各 item は `name`、`doc`、`short_description`、`api_enabled`、`runs` / `successes` / `errors` /
+`error_rate`、最新 run の `last_status` / `last_run_at` / `last_duration_sec` / `last_log_id`、
+`last_error_type`、`avg_duration_sec` / `max_duration_sec`、`timeout_budget_sec` / `near_timeout`、
+`has_anomaly`、セミコロン区切りの `reason`、最初に確認する log の `worst_log_id` を持ちます。
+task に宣言した `arq_cron` / `arq_random` / `expected_outcome` もそのまま含まれます。
+
+- `name`: task 名
+- `doc`: task の説明。[`GET /tasks`](#get-tasks) の `doc` と同じ規則で決まる
+- `short_description`: `doc` の最初の 1 行。160 文字を超える場合は、先頭の 157 文字に `...` を付けた
+  文字列になる。`doc` が無い場合は `null`
+- `last_error_type`: 集計した log のうち、`error_type` を持つ最も新しい log の `error_type`。
+  下で説明するキャンセル marker 付きの log も対象になる。該当する log が無い場合は `null`
 
 キャンセル marker (`option_json.cancellation`) 付きの log は、`errors` の集計と
 `last_status` / `error_rate` の anomaly 判定から除外されます。worker のシャットダウン等による
@@ -472,6 +487,9 @@ task package が import でき、期待した task が API 公開対象として
   `load_tasks_from_config()` が返す `Program` の `TrackedExecutor` は使われない
 - `TaskLog` を記録するには、`invoke.yaml` に `TrackedExecutor` を指定する必要がある
   (下の例)
+- `async def` で宣言した task 本体を実行する場合も、同じ指定が必要になる。指定しないと、
+  task 本体は実行されないまま、`invoke` コマンドが終了コード 0 で終了する
+  ([Invoke タスク機能ガイド](./README.md#cli-実行の-tasklog-記録) 参照)
 - `config.tasks.enable_tracking=True` なら `track=True` の task は `TaskLog` に記録される
 - `config.tasks.enable_tracking=False` なら `track=True` の task は記録されない。`resource=` を宣言した task は lock のため記録される
 

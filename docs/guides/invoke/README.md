@@ -36,9 +36,15 @@ def backup(c, destination="/tmp/backup"):
     c.run(f"echo backup to {shlex.quote(destination)}")
 ```
 
-Task bodies can also be declared with `async def`. fast-domain runs coroutine
-task bodies to completion for CLI execution, synchronous API execution, and
-ARQ worker execution; exceptions continue through the normal TaskLog error
+Task bodies can also be declared with `async def`. Synchronous API execution
+and ARQ worker execution run a coroutine task body to completion. CLI execution
+does so only when the invoke CLI uses `TrackedExecutor`, which is selected by
+the `tasks.executor_class` line in `invoke.yaml`
+(see [the `invoke.yaml` setting](#cli-実行の-tasklog-記録)). Without that line
+the CLI does not run the task body: invoke's default executor calls the task
+without awaiting the coroutine, the command still exits with status 0, and
+Python reports `RuntimeWarning: coroutine '...' was never awaited`. Exceptions
+raised by a coroutine task body continue through the normal TaskLog error
 handling.
 
 ```python
@@ -143,7 +149,39 @@ tasks:
   executor_class: fast_domain.invoke.executor.TrackedExecutor
 ```
 
+この設定は、`async def` で宣言した task 本体を CLI で実行するためにも必要です。
+設定しない場合、invoke 標準の executor は coroutine を await しないため、task 本体は実行されません。
+このとき `invoke` コマンドは終了コード 0 で終了し、Python が
+`RuntimeWarning: coroutine '...' was never awaited` を出します。
+
 詳細は [TaskLog / Tracking ガイド](./tracked_task.md#cli-での-tracking-の有効化) を参照してください。
+
+### CLI option の別名 (`argument_aliases`)
+
+`@task(argument_aliases={...})` は、task の引数に CLI の option 名を追加します。
+key には task 関数の引数名を、value には追加する option 名の tuple を指定します。
+
+```python
+from fast_domain.invoke import task
+
+
+@task(argument_aliases={"source_dir": ("from",), "target_dir": ("to",)})
+def copy_reports(c, source_dir, target_dir):
+    ...
+```
+
+この例では、`--source-dir` と `--target-dir` に加えて、`--from` と `--to` でも同じ引数を指定できます。
+
+```bash
+uv run invoke copy-reports --from ./in --to ./out
+```
+
+- 追加した名前に `_` がある場合、CLI の option 名では、引数名と同じように `_` が `-` に変換されます。
+  たとえば `("other_name",)` と書くと、option は `--other-name` になります。
+- 追加されるのは CLI の option 名だけです。API 実行の `parameters` の key は引数名 (`api_name`) の
+  ままです。`GET /tasks` の `cli_names` には、追加した名前が書いたとおりに (`other_name` のまま)
+  入ります。
+- `argument_aliases` に書いていない引数の option 名は変わりません。
 
 ## Operator Tasks
 

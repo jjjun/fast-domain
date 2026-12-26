@@ -369,9 +369,11 @@ assets は、通常 job と task cron の責務分離の具体例です。
 
 ### `arq_defs.py` を置いていない
 
-`config.arq.definition_packages` に設定した module が存在しなければ、
-通常 Arq job は worker に載りません。
-`@task(..., arq_cron=...)` の自動登録とは別経路です。
+`config.arq.definition_packages` に設定した module が存在しないと、worker は起動しません。
+worker の registry を組み立てる `fast_domain.arq.worker_builder.build_registry()` が、
+その module を import するときに `ModuleNotFoundError` で失敗するためです。
+この失敗は `discovery_strict` の値に関係なく起こります。
+通常 Arq job の登録は、`@task(..., arq_cron=...)` の自動登録とは別経路です。
 
 ### `register_arq(registry)` を定義していない
 

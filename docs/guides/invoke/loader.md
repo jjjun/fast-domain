@@ -147,6 +147,9 @@ ns = result.namespace if isinstance(result, Program) else result
 返された `Program` の `TrackedExecutor` は CLI では使われないため、`TaskLog` を記録するには
 `invoke.yaml` の `tasks.executor_class` に `fast_domain.invoke.executor.TrackedExecutor` を
 指定します ([TaskLog / Tracking ガイド](./tracked_task.md#cli-での-tracking-の有効化) 参照)。
+`async def` で宣言した task 本体を CLI で実行する場合も、同じ指定が必要です。指定しないと、
+task 本体は実行されないまま、`invoke` コマンドが終了コード 0 で終了します
+([Invoke タスク機能ガイド](./README.md#cli-実行の-tasklog-記録) 参照)。
 
 ## API 側の使い方
 
@@ -179,12 +182,10 @@ loader は、次の prefix のいずれかで始まる package だけを import 
 - `config.allowed_package_prefixes` に追加した prefix
   (既定は `{"fast_domain."}`。組み込み prefix に加えて有効になる)
 
-範囲外の package を指定すると、basekit の security 検証が `ValueError`
-(`Security: Package '...' is not in allowed list`) を送出します。loader はこの例外を捕捉しないため、
-CLI では `tasks.py` の読み込みが失敗して `uv run invoke ...` が実行できず、API では
-`task_registry_lifespan` で起動に失敗します。`Failed to import task package ...` の error log は
-`ModuleNotFoundError` などの通常の import 失敗にだけ出ます。下流 project の package は
-`config_hook` で prefix を追加します。
+範囲外の package は import されません。loader は、範囲外の package を、`ModuleNotFoundError`
+などの import 失敗と同じ discovery の失敗として扱います。失敗したときの動作は、下で説明する
+`config.discovery_strict` で決まります。下流 project の package は `config_hook` で prefix を
+追加します。
 
 ```python
 def hook_config(config):
@@ -193,10 +194,13 @@ def hook_config(config):
     return config
 ```
 
-`config.discovery_strict` の既定値は `False` です。通常の import 失敗は error log に記録して
-失敗した package を読み飛ばします。`True` にすると、全ての失敗を含む
-`DiscoveryStrictError` が送出され、CLI の task 読み込み（`invoke --list` を含む）と API
-registry の起動が失敗します。CI の `CONFIG_HOOK` では `config.discovery_strict = True` を
+`config.discovery_strict` の既定値は `False` です。この場合、loader は失敗した package または
+module ごとに `Failed to import task package '<名前>': ...` を error log に記録して、読み込みを
+続けます。範囲外の package では、この log に
+`ValueError: Security: Package '<名前>' is not in allowed list.` が入り、その package の task は
+読み込まれません。CLI と API は、読み込めた task だけで起動します。`True` にすると、
+全ての失敗を含む `DiscoveryStrictError` が送出され、CLI の task 読み込み（`invoke --list` を含む）と
+API registry の起動が失敗します。CI の `CONFIG_HOOK` では `config.discovery_strict = True` を
 推奨します。
 
 ## `get_task_packages()`

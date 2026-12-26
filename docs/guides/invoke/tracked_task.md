@@ -96,6 +96,11 @@ tasks:
 - `config.tasks.enable_tracking=False` の場合、`@task(track=True)` でも CLI 実行は記録されません。
   `resource=` を宣言した task は、resource lock のため引き続き記録されます。
   CLI の通常の tracking を止めるには `config.tasks.enable_tracking = False` にしてください。
+- `async def` で宣言した task 本体を CLI で実行する場合も、この設定が必要です。CLI で coroutine の
+  task 本体を最後まで実行するのは `TrackedExecutor` だけで、これは `@task(track=True)` や
+  `config.tasks.enable_tracking` の値に関係しません。設定が無いと、task 本体は実行されないまま
+  `invoke` コマンドが終了コード 0 で終了し、Python が
+  `RuntimeWarning: coroutine '...' was never awaited` を出します。
 - API 実行（同期・非同期）は `invoke.yaml` に依存しません。
 
 ## track の意味
@@ -290,11 +295,11 @@ TaskLog は一度 `success` または `error` の終端状態になった後、�
 `config.tasks.check_duplicate = True` の場合、同じ task の直近ログを見て重複実行を防ぎます。
 
 - 直近ログの `status` が `queued` または `running`
-- `pid` があり psutil が使える場合: プロセスが生存していれば重複として扱う。プロセスが無ければ
-  `StaleTaskProcess` として finalize し、再実行を許可する
-- それ以外で `arq_job_id` がある場合: Redis の arq job status を確認する。`deferred` /
+- `arq_job_id` がある場合: Redis の arq job status を確認する。`deferred` /
   `queued` / `in_progress` は重複として扱う。`complete` / `not_found` は `StaleArqJob` として
   finalize し、再実行を許可する（判定できない status は重複として扱う）
+- それ以外で `pid` があり psutil が使える場合: プロセスが生存していれば重複として扱う。プロセスが無ければ
+  `StaleTaskProcess` として finalize し、再実行を許可する
 - `pid` も `arq_job_id` も無い場合: psutil が無ければ `block_without_psutil` に従い、
   psutil があれば確認できないため重複として扱う
 
