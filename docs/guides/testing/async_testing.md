@@ -1,6 +1,6 @@
 # Fast Domain Testing Guide - 非同期テスト
 
-> 📘 **このドキュメントは**: Async/Sync セッション管理と高度なテストパターンを解説します  
+> 📘 **このドキュメントは**: Async/Sync セッション管理と、fixture・クライアントの組み合わせ方を解説します  
 > 📖 **関連ドキュメント**: [README](README.md) | [基本的なテスト](basic_testing.md)
 
 ---
@@ -8,9 +8,9 @@
 ## 📋 目次
 
 1. [Async/Sync セッション管理](#asyncsync-セッション管理)
-2. [高度な Fixtures パターン](#高度な-fixtures-パターン)
-3. [高度な Factory パターン](#高度な-factory-パターン)
-4. [高度な FAQ](#高度な-faq)
+2. [Fixture と factory](#fixture-と-factory)
+3. [並列実行](#並列実行)
+4. [この repo の非同期テスト](#この-repo-の非同期テスト)
 
 ---
 
@@ -28,10 +28,15 @@ fast-domain は async/sync の両方のテストパターンをサポートし�
 参照してください。fixture manager はテスト用 engine に bind され、ロード済みモデルの
 テーブルを作成します。アプリケーション実行時にテーブルは作成されません。
 
-fixture rollback は fixture session を通じた変更に適用されます。session-less な書き込み
-decorator は fast-domain の reusable transaction で commit するため、rollback されません。
-テスト対象 endpoint は `session = Depends(get_db_session)` または
-`session = Depends(get_async_db_session)` を宣言して fixture session を受け取るようにします。
+fixture の rollback は、fixture の session を通した変更に適用されます。
+fixture を `bind_global_manager=True` で作っている場合（この repo と Testing README の recipe は
+そうしています）、`session` 引数を持たないデコレータ endpoint
+（[Decorators README](../decorators/README.md) の「内部セッションモード」）の書き込みも、
+対応する fixture を要求したテストでは rollback されます。
+同期の endpoint には `db_test`、非同期の endpoint には `async_db_test` が対応します。
+rollback される条件と、されない場合は
+[Testing README の「Session-less decorator endpoints」](./README.md#session-less-decorator-endpoints) を
+参照してください。
 
 ### 🎯 選択マトリックス
 
@@ -356,301 +361,38 @@ async def test_users(async_db_test):
 
 ---
 
-## 高度な Fixtures パターン
+## Fixture と factory
 
-### カスタム Fixture の作成
-
-複数のテストで共通するセットアップを fixture 化できます。
-
-```python
-# tests/conftest.py
-
-@pytest.fixture
-def complex_test_data(db_test):
-    """複雑なテストデータセット"""
-    # ユーザー作成
-    users = [User(name=f"User {i}") for i in range(5)]
-    db_test.add_all(users)
-    
-    # 関連データ作成
-    products = [Product(name=f"Product {i}", user=users[i % 5]) 
-                for i in range(20)]
-    db_test.add_all(products)
-    
-    db_test.commit()
-    
-    return {
-        "users": users,
-        "products": products
-    }
-
-def test_with_complex_data(complex_test_data):
-    """複雑なデータセットを使ったテスト"""
-    assert len(complex_test_data["users"]) == 5
-    assert len(complex_test_data["products"]) == 20
-```
-
-### Fixture の依存関係
-
-Fixture は他の fixture に依存できます。
-
-```python
-@pytest.fixture
-def base_user(db_test):
-    """基本ユーザー"""
-    user = User(name="Base User")
-    db_test.add(user)
-    db_test.commit()
-    return user
-
-@pytest.fixture
-def admin_user(base_user, db_test):
-    """管理者ユーザー（base_user に依存）"""
-    base_user.is_admin = True
-    db_test.commit()
-    return base_user
-```
+- fixture の使い分けは [基本的なテストの「fixture の使い分け」](basic_testing.md#fixture-の使い分け) を参照してください。
+- factory は `tests/factories.py` にあります。使い方は
+  [基本的なテストの「factory の使い方」](basic_testing.md#factory-の使い方) を参照してください。
 
 ---
 
-## 高度な Factory パターン
+## 並列実行
 
-### 継承を使った Factory
-
-```python
-class BaseUserFactory(factory.Factory):
-    """ベースユーザーファクトリ"""
-    class Meta:
-        model = dict
-    
-    name = factory.Faker('name')
-    email = factory.Faker('email')
-
-class AdminUserFactory(BaseUserFactory):
-    """管理者ユーザーファクトリ（BaseUserFactory を継承）"""
-    is_admin = True
-    role = "admin"
-
-# 使用例
-regular_user = BaseUserFactory.build()
-admin_user = AdminUserFactory.build()
-```
-
-### Sequence を使った一意な値
-
-```python
-class UserFactory(factory.Factory):
-    class Meta:
-        model = dict
-    
-    id = factory.Sequence(lambda n: n + 1)
-    email = factory.Sequence(lambda n: f"user{n}@example.com")
-    
-# 使用例
-users = [UserFactory.build() for _ in range(3)]
-# [{"id": 1, "email": "user0@example.com"},
-#  {"id": 2, "email": "user1@example.com"},
-#  {"id": 3, "email": "user2@example.com"}]
-```
-
-### 関連データの生成
-
-```python
-class ProductFactory(factory.Factory):
-    class Meta:
-        model = dict
-    
-    name = factory.Faker('word')
-    user_id = factory.Sequence(lambda n: n % 5 + 1)  # 1-5 をループ
-
-def test_products_with_users(db_test):
-    """関連データを使ったテスト"""
-    # ユーザー作成
-    users = [User(id=i) for i in range(1, 6)]
-    db_test.add_all(users)
-    
-    # 製品作成（user_id は 1-5 をループ）
-    products_data = ProductFactory.build_batch(15)
-    products = [Product(**data) for data in products_data]
-    db_test.add_all(products)
-    db_test.commit()
-    
-    # 各ユーザーが3つの製品を持つ
-    for user in users:
-        assert len(user.products) == 3
-```
+テストの並列実行には pytest-xdist を使います。pytest-xdist はこの repo の dev 依存に含まれています。
+コマンドと、worker 数を決めるときの注意は
+[Testing README の「Common Commands」](./README.md#common-commands) を参照してください。
 
 ---
 
-## 高度な FAQ
+## この repo の非同期テスト
 
-### Q1: 非同期テストでのパフォーマンス最適化は？
+- 認証を使うテストのほとんどは、`fast_domain.testing` の `auth_client_factory` か、それを使って作った
+  client fixture を使います。`auth_client_factory` は `async_db_test` と `db_test` の両方を要求し、
+  `get_user_db` と `get_async_db_session` を `async_db_test` に、`get_db_session` を `db_test` に
+  差し替えます。
+- `auth_client_factory_async` と `auth_api_client_async` は、`get_db_session` を差し替えない点が
+  `auth_client_factory` と違います。この 2 つを使うテストファイルは
+  `tests/integration_tests/test_auth_client_factory_async.py` だけです。
+- `create_db_test_users()` で作ったユーザーがテストの終了時に rollback されることは、
+  `tests/integration_tests/test_testing_user_helpers.py` の `TestSessionIsolation` が検証しています。
+- `@pytest.mark.asyncio` は、この repo では必須ではありません。`pyproject.toml` が
+  `asyncio_mode = "auto"` を設定しているためです。`strict` mode の下流プロジェクトでは付ける必要があります。
 
-**A:** 以下の方法でパフォーマンスを改善できます：
-
-1. **バッチ処理を使う**
-```python
-@pytest.mark.asyncio
-async def test_bulk_insert(async_db_test):
-    """バッチ挿入でパフォーマンス向上"""
-    users = [User(name=f"User {i}") for i in range(1000)]
-    async_db_test.add_all(users)
-    await async_db_test.commit()
-```
-
-2. **セッションスコープの fixture を使う**
-```python
-@pytest_asyncio.fixture(scope="session")
-async def global_test_data():
-    """セッション全体で共有されるデータ"""
-    # 一度だけ実行される重い初期化処理
-    return await expensive_setup()
-```
-
-### Q2: テストデータのバージョン管理は？
-
-**A:** Factory パラメータでバージョン管理できます：
-
-```python
-class UserFactoryV1(factory.Factory):
-    """バージョン1のユーザー"""
-    name = factory.Faker('name')
-
-class UserFactoryV2(factory.Factory):
-    """バージョン2のユーザー（新フィールド追加）"""
-    name = factory.Faker('name')
-    age = factory.Faker('pyint', min_value=18, max_value=80)
-    
-def test_migration_compatibility():
-    """マイグレーション互換性テスト"""
-    v1_user = UserFactoryV1.build()
-    v2_user = UserFactoryV2.build()
-    
-    assert "age" not in v1_user  # V1 には age がない
-    assert "age" in v2_user      # V2 には age がある
-```
-
-### Q3: 複数のデータベースでテストするには？
-
-**A:** 複数の `db_test` fixture を定義します：
-
-```python
-@pytest.fixture
-def postgres_db_test():
-    """PostgreSQL 用テストDB"""
-    # PostgreSQL セッション作成
-    pass
-
-@pytest.fixture
-def mysql_db_test():
-    """MySQL 用テストDB"""
-    # MySQL セッション作成
-    pass
-
-def test_cross_database(postgres_db_test, mysql_db_test):
-    """複数DBでのテスト"""
-    # 両方のDBでテスト実行
-    pass
-```
-
-### Q4: テストの並列実行は？
-
-**A:** pytest-xdist を使って並列実行できます：
-
-```bash
-# インストール
-uv add --group dev pytest-xdist
-
-# 並列実行
-uv run pytest -n auto  # CPU数に合わせて自動
-uv run pytest -n 4     # 4プロセスで実行
-```
-
-**注意事項:**
-- pytest-xdist はこの repo の dev 依存ではなく、この repo のテストスイートを
-  並列実行した検証も行っていません。Transaction Rollback による分離が並列実行でも
-  成り立つかは、導入する側で確認してください
-- 共有リソース（ファイル、外部API）に注意
-
----
-
-## 非同期認証・セッション統合テスト
-
-### 概要
-
-現在の fast-domain では、非同期テストの中心は
-`auth_client_factory_async` と `async_db_test` の統合検証です。
-`auth_client_factory_async` / `auth_api_client_async` はこの repo の
-`tests/conftest.py` にある repo-local fixture です（`fast_domain.testing` からは
-export されません）。
-
-特に `tests/integration_tests/test_auth_client_factory_async.py` では、
-以下を実データで検証しています。
-
-- `create_db_test_users()` で作成したユーザーでログインできる
-- `auth_api_client_async` で `/auth/me` にアクセスできる
-- Transaction Rollback によりテスト間のデータが分離される
-
-### テストパターン
-
-`tests/integration_tests/test_auth_client_factory_async.py` の代表パターン：
-
-```python
-import pytest
-import pytest_asyncio
-
-from fast_domain.testing import create_db_test_users
-
-class TestAuthClientFactoryAsync:
-    @pytest_asyncio.fixture
-    async def test_users(self, async_db_test):
-        """Async session でユーザーを作成"""
-        return await create_db_test_users(async_db_test, count=3)
-
-    def test_login_with_async_factory(self, auth_api_client_async, test_users):
-        user = test_users[0]
-        response = auth_api_client_async.post(
-            "/auth/login",
-            data={"username": user.email, "password": "password123"},
-        )
-        assert response.status_code == 200
-```
-
-### Transaction Rollback のテスト
-
-```python
-class TestAuthClientFactoryAsyncTransactionIsolation:
-    @pytest.mark.asyncio
-    async def test_users_rollback_after_test(self, async_db_test):
-        from fast_domain.auth.models import User
-        from sqlalchemy import select
-
-        result_before = await async_db_test.execute(select(User))
-        assert len(result_before.scalars().all()) == 0
-
-        await create_db_test_users(async_db_test, count=2)
-
-        result_during = await async_db_test.execute(select(User))
-        assert len(result_during.scalars().all()) == 2
-```
-
-### ポイント
-
-1. **`pytest_asyncio.fixture`**: 非同期 fixture で test data を準備
-2. **`auth_api_client_async`**: 認証付き TestClient を async セッションで統一
-3. **`create_db_test_users()`**: async_db_test 内でユーザー作成
-4. **`@pytest.mark.asyncio`**: この repo は `pyproject.toml` で `asyncio_mode = "auto"` のため
-   必須ではない（付けても害はない）。`strict` mode の下流プロジェクトでは付与が必要
-
-### 実行方法
-
-```bash
-# 非同期テストのみ実行
-uv run pytest tests/integration_tests/test_auth_client_factory_async.py
-
-# 全テスト実行（同期 + 非同期）
-uv run pytest
-```
+テストを実行するコマンドは [Testing README の「Common Commands」](./README.md#common-commands) を
+参照してください。
 
 ---
 
@@ -659,8 +401,3 @@ uv run pytest
 - [基本的なテスト](basic_testing.md) - Fixtures、Factory の基本
 - [Decorators README](../decorators/README.md) - デコレータの詳細
 - `submod/repom/docs/guides/testing/README.md`（`submod/repom` が存在する場合） - Transaction Rollback の詳細
-
----
-
-**最終更新:** 2026-03-08  
-**バージョン:** 2.0.0

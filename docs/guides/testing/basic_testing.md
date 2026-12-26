@@ -53,10 +53,15 @@
 - 下流プロジェクトでは `repom.testing.create_async_test_fixtures()` で作成する
 - `db_test` と同じ `model_loader` / manager binding の要件がある
 
-Transaction Rollback は `db_test` / `async_db_test` セッション経由の変更に適用されます。
-session-less な書き込みデコレータは fast-domain の再利用 transaction で commit するため、
-これらの fixture の rollback 対象外です。テスト対象 endpoint に対応する
-`session = Depends(get_db_session)` または `session = Depends(get_async_db_session)` を宣言してください。
+Transaction Rollback は `db_test` / `async_db_test` のセッションを通した変更に適用されます。
+fixture を `bind_global_manager=True` で作っている場合（この repo と Testing README の recipe は
+そうしています）、`session` 引数を持たないデコレータ endpoint
+（[Decorators README](../decorators/README.md) の「内部セッションモード」）の書き込みも、
+対応する fixture を要求したテストでは rollback されます。
+同期の endpoint には `db_test`、非同期の endpoint には `async_db_test` が対応します。
+rollback される条件と、されない場合は
+[Testing README の「Session-less decorator endpoints」](./README.md#session-less-decorator-endpoints) を
+参照してください。
 
 ### `test_config`
 
@@ -139,8 +144,9 @@ def test_api(db_test):
 - `docs/guides/testing_guide.md` は旧パス
 - 現在のテスト入口は `docs/guides/testing/README.md`
 - 現行の auth / testing helper 名は `tests/conftest.py` と `src/fast_domain/testing/`
-  を参照する。`testing` は単一モジュールではなくパッケージで、`auth.py` / `clients.py` /
-  `fixtures.py` / `requests.py` / `users.py` に分かれている
+  を参照する。`fast_domain.testing` から import できる名前の一覧は `fast_domain.testing.__all__` にある
+- `testing` は単一モジュールではなくパッケージで、`auth.py` / `clients.py` / `errorlog.py` /
+  `fixtures.py` / `idp.py` / `keys.py` / `requests.py` / `routes.py` / `users.py` に分かれている
 
 ## 関連ドキュメント
 
@@ -148,5 +154,3 @@ def test_api(db_test):
 - [Async Testing](./async_testing.md)
 - [Assets Testing](./assets_testing.md)
 - [Repository Pattern Guide](../repository_pattern_guide.md)
-
-Last updated: 2026-03-28

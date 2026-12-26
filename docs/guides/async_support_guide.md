@@ -85,31 +85,48 @@ async def create_task(payload: TaskCreate):  # async def
 
 ### ランタイム判定の仕組み
 
-デコレータは `inspect.iscoroutinefunction()` で関数の型を判定し、適切なラッパーを返します：
+デコレータは `inspect.iscoroutinefunction()` で関数の型を判定し、適切なラッパーを返します。
+次のコードは、この仕組みを示すために簡略化したもので、実際の実装そのものではありません。
 
 ```python
+# 簡略化したコード
 def create_endpoint(repository_class, ...):
     def decorator(func):
-        if inspect.iscoroutinefunction(func):
-            # 関数が async def → 非同期版
-            @wraps(func)
-            async def async_wrapper(*args, **kwargs):
-                session = kwargs.get('session')  # 省略可能
-                repo = repository_class(session=session)  # None なら内部 transaction の session
-                item = await repo.dict_save(...)  # await
-                return result
-            return async_wrapper
-        else:
-            # 関数が普通の def → 同期版
-            @wraps(func)
-            def sync_wrapper(*args, **kwargs):
-                session = kwargs.get('session')  # 省略可能
-                repo = repository_class(session=session)  # None なら内部 transaction の session
-                item = repo.dict_save(...)  # 同期呼び出し
-                return result
-            return sync_wrapper
+        def sync_handler(original_sig, args, kwargs):
+            session = kwargs.get("session")  # 省略可能
+            ...  # repo.dict_save(...) を同期で呼ぶ
+
+        async def async_handler(original_sig, args, kwargs):
+            session = kwargs.get("session")  # 省略可能
+            ...  # await repo.dict_save(...) を呼ぶ
+
+        return _decorate_endpoint(
+            func, sync_handler=sync_handler, async_handler=async_handler
+        )
     return decorator
+
+
+def _decorate_endpoint(func, *, sync_handler, async_handler):
+    original_sig = inspect.signature(func)
+
+    if inspect.iscoroutinefunction(func):
+        # 関数が async def のときは、非同期のラッパーを返す
+        @wraps(func)
+        async def async_wrapper(*args, **kwargs):
+            return await async_handler(original_sig, args, kwargs)
+        return async_wrapper
+
+    # 関数が普通の def のときは、同期のラッパーを返す
+    @wraps(func)
+    def sync_wrapper(*args, **kwargs):
+        return sync_handler(original_sig, args, kwargs)
+    return sync_wrapper
 ```
+
+実際の判定は `src/fast_domain/endpoints/base.py` の `_decorate_endpoint` にあり、CRUD デコレータは
+すべてこの関数を使います。各デコレータ（たとえば `src/fast_domain/endpoints/create.py` の
+`create_endpoint`）は、同期用と非同期用の handler を `_decorate_endpoint` に渡します。リポジトリは
+`repom.repositories.create_repository_instance(repository_class, session)` で作ります。
 
 > **session は省略可能:** デコレータは `kwargs.get("session")` で session を読み、
 > エンドポイントが `session` 引数を宣言していない場合でも動作します。書き込み系
@@ -117,10 +134,10 @@ def create_endpoint(repository_class, ...):
 > （`get_reusable_sync_transaction()` / 非同期は `get_reusable_async_transaction()`）で実行します。
 > `session` が渡された場合はその session で処理し、成功後に `commit` します
 > （`src/fast_domain/endpoints/base.py` の `_run_write_operation_sync` /
-> `_run_write_operation_async`）。テストでは、session-less な書き込みは fixture の
-> `db_test` / `async_db_test` の rollback 対象外になるため、endpoint に
-> `session = Depends(get_db_session)` または `session = Depends(get_async_db_session)` を
-> 宣言してテスト用 session を渡します。
+> `_run_write_operation_async`）。`session` 引数を持たないエンドポイントの書き込みが、テストで
+> fixture の `db_test` / `async_db_test` によって rollback される条件は、
+> [Testing README の「Session-less decorator endpoints」](./testing/README.md#session-less-decorator-endpoints) を
+> 参照してください。
 
 ### 全デコレータ共通の動作
 
@@ -465,7 +482,7 @@ async def read_tasks(...):  # async def に変更
 # Good: 同期テスト
 def test_create_task(db_test, api_client):
     response = api_client.post("/tasks", json={"title": "Test"})
-    assert response.status_code == 201
+    assert response.status_code == 200
 
 # Good: 非同期テスト（async_db_test + httpx.AsyncClient）
 import httpx
@@ -483,13 +500,18 @@ async def test_create_task(async_db_test):
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
         response = await client.post("/tasks", json={"title": "Test"})
-    assert response.status_code == 201
+    assert response.status_code == 200
 ```
 
-このテスト例の endpoint は `session: AsyncSession = Depends(get_async_db_session)` を宣言し、
-decorator に fixture session を渡します。`session` を省略した書き込み endpoint は
-`get_reusable_async_transaction()` 経由で commit するため、`async_db_test` の rollback では
-取り消されません。
+上の 2 つの例は、`create_endpoint` を使ったルートが `@router.post(...)` に `status_code` を
+指定していない場合です。このとき、作成に成功したレスポンスのステータスコードは 200 です。
+
+非同期テストの例は、エンドポイントが `session: AsyncSession = Depends(get_async_db_session)` を
+宣言している場合の書き方で、dependency override によって fixture の session をデコレータに渡します。
+`session` 引数を持たないエンドポイントでは、この override は要りません。テストが `async_db_test` を
+要求していれば、書き込みはテストの終了時に rollback されます。rollback される条件は
+[Testing README の「Session-less decorator endpoints」](./testing/README.md#session-less-decorator-endpoints) を
+参照してください。
 
 `async_api_client` という fixture はありません。この repo が実際に使っている async テストの
 パターンは次の 2 つです:
@@ -506,14 +528,25 @@ decorator に fixture session を渡します。`session` を省略した書き�
 
 ## トラブルシューティング
 
-### 問題 1: `coroutine object is not subscriptable`
+### 問題 1: エラーメッセージに `'coroutine' object` が出る
 
-**症状:**
-```python
+**症状:** メッセージは、使ったデコレータやメソッドによって変わります。たとえば次のようになります。
+
+```
+# list_endpoint
+TypeError: 'coroutine' object is not iterable
+
+# read_endpoint / create_endpoint / delete_endpoint
+AttributeError: 'coroutine' object has no attribute 'to_dict'
+
+# 手書きのコードで、リポジトリメソッドの戻り値に添字を使った場合
 TypeError: 'coroutine' object is not subscriptable
 ```
 
-**原因:** 同期関数で非同期リポジトリメソッドを呼んでいる
+あわせて、`RuntimeWarning: coroutine 'AsyncBaseRepository.find' was never awaited` のような警告が出ます。
+
+**原因:** 同期関数（普通の `def`）で `AsyncBaseRepository` を使っている。非同期のリポジトリメソッドは
+コルーチンを返しますが、同期のラッパーはそれを `await` しません。
 
 **解決策:** 関数を `async def` に変更
 
@@ -598,10 +631,19 @@ result = await endpoint()  # OK
 
 ### 問題 5: Repository と Session の型が一致しない
 
-**症状:**
-```python
-AttributeError: 'AsyncSession' object has no attribute 'query'
+**症状:** メッセージは、呼んだメソッドによって変わります。たとえば次のようになります。
+
 ```
+# find() / get_by()、list_endpoint / read_endpoint / update_endpoint / delete_endpoint
+AttributeError: 'coroutine' object has no attribute 'scalars'
+
+# async def のエンドポイントに付けた create_endpoint（Task はモデルのクラス名）
+TypeError: object Task can't be used in 'await' expression
+```
+
+あわせて、`RuntimeWarning: coroutine 'AsyncSession.execute' was never awaited` のような警告が出ます。
+メソッドによっては例外にならず、警告だけが出ます。たとえば `save()` では
+`RuntimeWarning: coroutine 'AsyncSession.flush' was never awaited` だけが出ます。
 
 **原因:** `AsyncSession` で `BaseRepository`（同期版）を使っている
 
@@ -643,9 +685,6 @@ class TaskRepository(AsyncBaseRepository[Task]):  # 非同期版
 - **`submod/repom/docs/guides/repository/async_repository_guide.md`（`submod/repom` が存在する場合）**: AsyncBaseRepository の詳細
 
 ---
-
-**最終更新**: 2025-12-22  
-**バージョン**: 1.0
 
 ## 🧠 設計背景 / 制約 / 代替案
 
