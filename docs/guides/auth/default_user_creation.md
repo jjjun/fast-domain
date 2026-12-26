@@ -126,13 +126,19 @@ Flags:
 
 This is also reachable through `uv run invoke create-admin`, which forwards
 only `--email` / `--password` / `--display-name` (not `--tenant` / `--role`);
-see [the invoke guide](../invoke/README.md) for the full operator task list.
+see [the invoke guide](../invoke/README.md#operator-tasks) for the full operator
+task list. `create-admin` and `auth.create-admin` both belong to the auth task
+package (`fast_domain.auth.tasks`), so `invoke` offers them when
+`config.auth.enable` is `True`.
 
 ## Implementation Locations
 
 - Script: `src/fast_domain/auth/scripts/create_admin.py`
 - Invoke task: `src/fast_domain/auth/tasks/auth.py`
 - Public task name: `auth.create-admin`
+- Interactive invoke task: `src/fast_domain/auth/tasks/ops.py`, re-exported by
+  `src/fast_domain/auth/tasks/__init__.py` as the root-level command
+  `create-admin`
 
 ## Related Documents
 

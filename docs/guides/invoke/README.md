@@ -184,8 +184,7 @@ uv run invoke copy-reports --from ./in --to ./out
 
 ## Operator Tasks
 
-fast-domain exposes common operator workflows as invoke tasks when
-`config.tasks.enable = True`:
+fast-domain exposes common operator workflows as root-level invoke tasks:
 
 ```bash
 uv run invoke server
@@ -200,6 +199,22 @@ uv run invoke user-passwd --email user@example.com
 - `user-passwd` delegates to `fast_domain.auth.scripts.user_passwd.main` and
   prompts for the new password. Invoked directly, the script also accepts
   `--tenant`; omitted, the account is looked up in `config.auth.tenant`.
+
+Each command belongs to the task package of a feature, and `invoke` offers it
+when that feature is enabled:
+
+| Command | Task package | Offered when |
+| --- | --- | --- |
+| `server` | `fast_domain.invoke.tasks` | `config.tasks.enable = True` |
+| `create-admin` | `fast_domain.auth.tasks` | `config.auth.enable = True` |
+| `user-passwd` | `fast_domain.auth.tasks` | `config.auth.enable = True` |
+
+A task package listed in `config.tasks.task_packages` is loaded regardless of
+the feature switch.
+
+`create-admin` is a different command from `auth.create-admin`, which creates
+the admin from the `config.auth.default_admin_*` settings without prompting
+(see [Default Admin User Creation](../auth/default_user_creation.md)).
 
 ## `track` と `api_enabled` の違い
 
