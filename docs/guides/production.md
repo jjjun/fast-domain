@@ -48,6 +48,10 @@ config hook must call `apply_server_env_overrides(config)` from
 
 ## Repom EXEC_ENV Upgrade Note
 
+This is a historical note, written on 2026-10-01 for fast-domain#423. It
+describes a one-time upgrade step and matters only for a deployment whose
+fast-domain checkout is older than the repom update named below.
+
 repom commit e0e518e (included in fast-domain since the submod/repom bump to
 5228f21) normalizes `prod` and `production` (ignoring case and surrounding
 whitespace) as production environments. Before upgrading, check these changes:
@@ -241,7 +245,9 @@ For authenticated deployments, also review:
 See [Auth Guide](./auth/README.md) for the production auth baseline.
 
 Sensitive built-in HTTP features require working authentication in every
-environment, not only when `config.exec_env` is set to a production value:
+environment, not only when `config.exec_env` is set to a production value.
+`config.validate_http_security()`, which `create_app()` calls, checks exactly
+these four features:
 
 - AI MCP (`config.ai.enable`; the production security check fails unless
   `config.ai.allow_in_production=True` opts in, see the
@@ -311,10 +317,19 @@ baseline, not optional hardening.
 ## Security Checks
 
 `fast_domain.security_check` can verify many of the settings above from code.
-fast-domain ships no invoke task or CLI for it: a consumer project calls
-`get_builtin_security_checks()`, `get_configured_security_checks(config)`, and
-`run_security_checks()` from its own script or CI step, then decides how to react
-to `FAIL` results. Project-specific checks are registered through
+fast-domain ships no invoke task or CLI for it; a consumer project calls it from
+its own script or CI step.
+
+- `run_security_check_report()` does everything in one call. It runs the
+  built-in checks and the project-specific checks, prints the report, and
+  returns `1` when any result is `FAIL` and `0` otherwise. The caller turns
+  that value into its exit code, for example with
+  `raise SystemExit(run_security_check_report())`.
+- A project that wants to choose the checks or handle the results itself calls
+  `get_builtin_security_checks()`, `get_configured_security_checks(config)`, and
+  `run_security_checks()`, then decides how to react to `FAIL` results.
+
+Project-specific checks are registered through
 `config.security_check.check_packages`. See the
 [Security Check Guide](./security_check.md) for the API, the result format, and
 the built-in checks.

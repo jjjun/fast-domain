@@ -36,6 +36,7 @@ egress profile at initialization.
 | Asset URL fetches and screenshots | `assets` | Yes | Yes |
 | YouTube metadata and thumbnails | `assets` | Yes | Yes |
 | `yt-dlp` media downloads | `assets` | N/A | Yes; credentialed proxy limitations apply to ffmpeg HTTPS media |
+| PO Token provider health probe (`GET /ping` on `config.assets.youtube_download_po_token_provider_base_url`; sent only while `config.assets.youtube_download_po_token_provider_enabled` is set, when runtime information is collected and before a YouTube download) | None | No | No; `trust_env=False`, the request ignores ambient proxy env |
 | Stored-media `ffprobe` verification | None | N/A | No; input protocol is limited to local files |
 | Google OAuth token exchange and JWKS | `auth` | Route-only | Yes, explicitly configured |
 | MCP external IdP JWKS (`config.ai.external_auth.jwks_url`, and the `external_auth.jwks_url` of each mount in `config.ai.mounts`) | `auth` | Route-only | Yes, explicitly configured |

@@ -37,6 +37,21 @@ failure while preserving distinct failures from one logger. Set
 without the message digest. The deduplication map is bounded by
 `config.errorlog.dedup_max_entries` and evicts the oldest entries first.
 
+Captured records pass deduplication first and then wait in an in-memory queue
+for a background writer thread. Four `config.errorlog` fields set the sizes and
+times of this path:
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `queue_size` | `1000` | Capacity of the queue between capture and the writer thread. A record that arrives while the queue is full is dropped, and the `fast_domain` logger writes the WARNING `ErrorLog queue is full; dropping event`. |
+| `batch_size` | `50` | Largest number of queued records the writer inserts in one transaction. |
+| `flush_interval_seconds` | `1.0` | How long the idle writer waits for a record before it checks again whether capture is stopping. It does not hold records back: the writer inserts a record as soon as it takes it from the queue, together with the records already waiting behind it. |
+| `dedup_window_seconds` | `5.0` | Length of the deduplication window in seconds. A record is dropped when another record with the same deduplication key passed deduplication less than this many seconds earlier in the same process. `0` or a negative value turns deduplication off. |
+
+With `config.errorlog.persist_synchronously` set (described below), records do
+not enter the queue, so `queue_size`, `batch_size`, and `flush_interval_seconds`
+do not apply to them; `dedup_window_seconds` still does.
+
 When enabled, error logs are captured by the ASGI app, ARQ workers, managed
 invoke subprocesses, and direct invoke CLI execution through `TrackedExecutor`.
 Installation is idempotent per process: repeated
