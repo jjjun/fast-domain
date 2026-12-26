@@ -53,16 +53,6 @@ class AssetItemUpdate(BaseModel):
         return v
 
 
-class AssetItemImageCreate(BaseModel):
-    """Placeholder schema for multipart image create requests.
-
-    File-backed create endpoints use multipart form fields instead of a single
-    JSON body schema.
-    """
-
-    pass  # Multipart requests are documented at the endpoint layer.
-
-
 class AssetItemYoutubeCreate(BaseModel):
     """YouTube asset create payload."""
 

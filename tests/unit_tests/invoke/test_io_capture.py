@@ -16,9 +16,9 @@ from fast_domain.config import config
 from fast_domain.invoke.io_capture import (
     _REDACTION_STATE_CARRY_CHARS,
     BoundedCaptureWriter,
+    _CaptureProxy,
     _DroppedPrefixRedactionTracker,
     _find_unescaped_quote,
-    _Tee,
     capture_io,
 )
 from fast_domain.invoke.result_sanitization import (
@@ -56,29 +56,37 @@ class _EncodingLimitedStream(_OriginalStream):
         self.writes.append(data)
 
 
-def test_tee_writes_to_original_and_buffer():
-    original = _OriginalStream(is_tty=True)
-    buffer = io.StringIO()
-    tee = _Tee(original, buffer)
+class _StreamWithoutIsatty:
+    def write(self, data: str) -> None:
+        pass
 
-    tee.write("hello")
-    tee.flush()
+    def flush(self) -> None:
+        pass
+
+
+def test_capture_proxy_tee_writes_to_original_and_buffer():
+    original = _OriginalStream(is_tty=True)
+    proxy = _CaptureProxy("stdout", original)
+
+    with capture_io(tee=True) as captured:
+        proxy.write("hello")
+        proxy.flush()
 
     assert original.writes == ["hello"]
     assert original.flush_count == 1
-    assert buffer.getvalue() == "hello"
+    assert captured.stdout.getvalue() == "hello"
 
 
-def test_tee_escapes_unencodable_console_output_and_preserves_buffer():
+def test_capture_proxy_tee_escapes_unencodable_console_output_and_preserves_buffer():
     original = _EncodingLimitedStream(is_tty=True)
-    buffer = io.StringIO()
-    tee = _Tee(original, buffer)
+    proxy = _CaptureProxy("stdout", original)
 
-    result = tee.write("detail: 龖")
+    with capture_io(tee=True) as captured:
+        result = proxy.write("detail: 龖")
 
     assert result == len("detail: 龖")
     assert original.writes == [r"detail: \u9f96"]
-    assert buffer.getvalue() == "detail: 龖"
+    assert captured.stdout.getvalue() == "detail: 龖"
 
 
 @pytest.mark.parametrize(
@@ -88,22 +96,25 @@ def test_tee_escapes_unencodable_console_output_and_preserves_buffer():
         (False, False),
     ],
 )
-def test_tee_isatty_delegates_to_original(is_tty, expected):
-    tee = _Tee(_OriginalStream(is_tty=is_tty), io.StringIO())
+def test_capture_proxy_tee_isatty_delegates_to_original(is_tty, expected):
+    proxy = _CaptureProxy("stdout", _OriginalStream(is_tty=is_tty))
 
-    assert tee.isatty() is expected
-
-
-def test_tee_isatty_returns_false_when_original_has_no_isatty():
-    tee = _Tee(io.StringIO(), io.StringIO())
-
-    assert tee.isatty() is False
+    with capture_io(tee=True):
+        assert proxy.isatty() is expected
 
 
-def test_tee_fileno_delegates_to_original():
-    tee = _Tee(_OriginalStream(is_tty=True, fileno_value=42), io.StringIO())
+def test_capture_proxy_isatty_returns_false_when_original_has_no_isatty():
+    proxy = _CaptureProxy("stdout", _StreamWithoutIsatty())
 
-    assert tee.fileno() == 42
+    with capture_io(tee=True):
+        assert proxy.isatty() is False
+
+
+def test_capture_proxy_tee_fileno_delegates_to_original():
+    proxy = _CaptureProxy("stdout", _OriginalStream(is_tty=True, fileno_value=42))
+
+    with capture_io(tee=True):
+        assert proxy.fileno() == 42
 
 
 def test_capture_io_isolates_concurrent_thread_output():

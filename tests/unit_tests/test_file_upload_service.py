@@ -44,6 +44,20 @@ class CountingUpload(ChunkedUpload):
         return await super().read(size)
 
 
+class ChunkedUploadFile(UploadFile):
+    """An UploadFile that returns the given chunks, one per read."""
+
+    def __init__(self, chunks: list[bytes]):
+        super().__init__(file=BytesIO(), filename="large.txt")
+        self._chunks = list(chunks)
+
+    async def read(self, size: int = -1) -> bytes:
+        del size
+        if not self._chunks:
+            return b""
+        return self._chunks.pop(0)
+
+
 class GeneratedUpload:
     filename = "large.txt"
     content_type = "text/plain"
@@ -110,34 +124,30 @@ def test_bytes_upload_accepts_avif(tmp_path, monkeypatch):
     assert result["file_extension"] == ".avif"
 
 
-def test_save_file_streams_and_deletes_partial_file_when_size_exceeded(tmp_path, monkeypatch):
+def test_upload_file_streams_and_deletes_partial_file_when_size_exceeded(tmp_path, monkeypatch):
     from fast_domain.config import config
 
     monkeypatch.setattr(config.files, "max_file_size", 4)
     monkeypatch.setattr(config.files, "upload_path", str(tmp_path / "uploads"))
     service = FileUploadService()
-    target = tmp_path / "uploads" / "large.png"
 
     with pytest.raises(FileSizeExceededError):
-        awaitable = service.save_file(ChunkedUpload([b"12", b"345"]), target)
-        import asyncio
+        asyncio.run(service.upload_file(ChunkedUploadFile([b"12", b"345"])))
 
-        asyncio.run(awaitable)
-
-    assert not target.exists()
+    assert _files_under(tmp_path / "uploads") == []
 
 
-def test_save_file_streams_valid_upload(tmp_path, monkeypatch):
+def test_upload_file_streams_valid_upload(tmp_path, monkeypatch):
     from fast_domain.config import config
 
     monkeypatch.setattr(config.files, "max_file_size", 10)
     monkeypatch.setattr(config.files, "upload_path", str(tmp_path / "uploads"))
     service = FileUploadService()
-    target = tmp_path / "uploads" / "ok.png"
+    target = (tmp_path / "uploads" / "files" / "general" / "ok.txt").resolve(strict=False)
 
-    import asyncio
-
-    result = asyncio.run(service.save_file(ChunkedUpload([b"12", b"34"]), target))
+    result = asyncio.run(
+        service.upload_file(ChunkedUploadFile([b"12", b"34"]), custom_filename="ok.txt")
+    )
 
     assert target.read_bytes() == b"1234"
     assert result["file_size"] == 4
@@ -420,10 +430,14 @@ def test_upload_file_stores_root_relative_path_behind_symlinked_data_path(
 ):
     result = asyncio.run(
         FileUploadService().upload_file(
-            _png_upload(), upload_kind="asset", group="anime"
+            _png_upload(),
+            upload_kind="asset",
+            group="anime",
+            custom_filename="cover.png",
         )
     )
 
+    assert result["relative_path"] == "assets/anime/cover.png"
     _assert_stored_path_is_served(
         result["relative_path"], prefix="assets/anime/", expected=png_bytes()
     )
@@ -442,22 +456,6 @@ def test_staged_upload_commit_stores_root_relative_path_behind_symlinked_data_pa
     )
 
     assert not staged.path.exists()
-    _assert_stored_path_is_served(
-        result["relative_path"], prefix="assets/anime/", expected=png_bytes()
-    )
-
-
-def test_save_file_stores_root_relative_path_behind_symlinked_data_path(
-    symlinked_data_path,
-):
-    service = FileUploadService()
-    target = service.get_upload_path(
-        upload_kind="asset", group="anime", filename="cover.png"
-    )
-
-    result = asyncio.run(service.save_file(_png_upload(), target))
-
-    assert result["relative_path"] == "assets/anime/cover.png"
     _assert_stored_path_is_served(
         result["relative_path"], prefix="assets/anime/", expected=png_bytes()
     )
@@ -509,17 +507,3 @@ def test_upload_file_rejects_kind_override_outside_upload_root_without_writing(
         )
 
     assert _files_under(asset_kind_outside_upload_root) == []
-
-
-def test_save_file_rejects_path_outside_upload_root_without_writing(
-    tmp_path, monkeypatch
-):
-    from fast_domain.config import config
-
-    monkeypatch.setattr(config.files, "upload_path", str(tmp_path / "uploads"))
-    target = tmp_path / "elsewhere" / "cover.png"
-
-    with pytest.raises(ValueError, match="outside upload root"):
-        asyncio.run(FileUploadService().save_file(_png_upload(), target))
-
-    assert not target.exists()

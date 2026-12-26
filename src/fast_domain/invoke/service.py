@@ -177,22 +177,6 @@ def get_task_tracking_settings() -> Dict[str, Any]:
     }
 
 
-def execute_invoke_task(task_name: str, **kwargs) -> TaskExecutionResult:
-    task = get_task_by_name(task_name)
-    if task is None:
-        raise TaskNotFoundError(f"Task '{task_name}' not found")
-
-    normalized_kwargs = normalize_task_execution_parameters(task, kwargs)
-
-    return execute_task_object(
-        task,
-        task_name=task_name,
-        kwargs=normalized_kwargs,
-        require_api_enabled=True,
-        tracking_mode="api",
-    )
-
-
 async def execute_invoke_task_in_subprocess(
     task_name: str,
     **kwargs,

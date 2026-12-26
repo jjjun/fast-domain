@@ -906,30 +906,6 @@ def _write_with_fallback(original, data: str) -> None:
         original.write(safe_data)
 
 
-class _Tee:
-    """Stream wrapper that writes to both the original stream and a buffer."""
-
-    def __init__(self, original, buffer):
-        self.original = original
-        self.buffer = buffer
-
-    def write(self, data):
-        self.buffer.write(data)
-        _write_with_fallback(self.original, data)
-        return len(data)
-
-    def flush(self):
-        self.original.flush()
-        self.buffer.flush()
-
-    def isatty(self) -> bool:
-        isatty = getattr(self.original, "isatty", None)
-        return bool(isatty and isatty())
-
-    def fileno(self) -> int:
-        return self.original.fileno()
-
-
 class _CaptureProxy:
     """Process-global stream proxy with context-local capture buffers."""
 

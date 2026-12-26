@@ -24,13 +24,23 @@ from fast_domain.invoke.service import (
     TaskNotFoundError,
     enqueue_invoke_task,
     enqueue_invoke_task_allowing_duplicate_task_log,
-    execute_invoke_task,
     execute_invoke_task_in_subprocess,
     execute_task_object,
     get_api_enabled_task_payloads,
     get_cron_configured_tasks,
 )
 from tests.support.invoke import make_tracking_settings
+
+
+def _execute_api_task(task, task_name, **kwargs) -> TaskExecutionResult:
+    """Run a task object the way the runner does for an API execution."""
+    return execute_task_object(
+        task,
+        task_name=task_name,
+        kwargs=kwargs,
+        require_api_enabled=True,
+        tracking_mode="api",
+    )
 
 
 class TestGetApiEnabledTaskPayloads:
@@ -256,35 +266,29 @@ class TestTaskExecutionResult:
 
 @pytest.mark.usefixtures("clean_task_logs")
 class TestExecuteInvokeTask:
-    def test_execute_api_task_not_found(self):
+    async def test_execute_api_task_not_found(self):
         with patch("fast_domain.invoke.service.get_task_registry") as mock_registry:
             mock_registry.return_value.tasks_by_name = {}
             with pytest.raises(TaskNotFoundError):
-                execute_invoke_task("nonexistent-task")
+                await execute_invoke_task_in_subprocess("nonexistent-task")
 
     def test_execute_api_task_api_not_enabled(self):
-        with patch("fast_domain.invoke.service.get_task_by_name") as mock_get:
-            mock_task = Mock(resource_keys=())
-            mock_task.api_enabled = False
-            mock_task.should_track = False
-            mock_get.return_value = mock_task
+        mock_task = Mock(resource_keys=())
+        mock_task.api_enabled = False
+        mock_task.should_track = False
 
-            with pytest.raises(TaskNotApiEnabledError):
-                execute_invoke_task("disabled-task")
+        with pytest.raises(TaskNotApiEnabledError):
+            _execute_api_task(mock_task, "disabled-task")
 
     def test_execute_api_task_success_basic(self):
-        with (
-            patch("fast_domain.invoke.service.get_task_by_name") as mock_get,
-            patch("fast_domain.invoke.service.Context") as mock_context,
-        ):
+        with patch("fast_domain.invoke.service.Context") as mock_context:
             mock_task = Mock(resource_keys=())
             mock_task.api_enabled = True
             mock_task.should_track = False
             mock_task.body = Mock(return_value=None)
-            mock_get.return_value = mock_task
             mock_context.return_value = Mock()
 
-            result = execute_invoke_task("test-task")
+            result = _execute_api_task(mock_task, "test-task")
 
         assert isinstance(result, TaskExecutionResult)
         assert result.status == "success"
@@ -292,38 +296,30 @@ class TestExecuteInvokeTask:
         mock_task.body.assert_called_once()
 
     def test_execute_api_task_execution_error(self):
-        with (
-            patch("fast_domain.invoke.service.get_task_by_name") as mock_get,
-            patch("fast_domain.invoke.service.Context") as mock_context,
-        ):
+        with patch("fast_domain.invoke.service.Context") as mock_context:
             mock_task = Mock(resource_keys=())
             mock_task.api_enabled = True
             mock_task.should_track = False
             mock_task.body = Mock(side_effect=RuntimeError("Database error"))
-            mock_get.return_value = mock_task
             mock_context.return_value = Mock()
 
-            result = execute_invoke_task("test-task")
+            result = _execute_api_task(mock_task, "test-task")
 
         assert result.status == "error"
         assert result.error_type == "RuntimeError"
         assert "Database error" in result.error_message
 
     def test_execute_api_async_task_error_is_recorded(self):
-        with (
-            patch("fast_domain.invoke.service.get_task_by_name") as mock_get,
-            patch("fast_domain.invoke.service.Context") as mock_context,
-        ):
+        with patch("fast_domain.invoke.service.Context") as mock_context:
             @invoke_task
             async def failing_task(c):
                 raise RuntimeError("Database error")
 
             failing_task.api_enabled = True
             failing_task.should_track = False
-            mock_get.return_value = failing_task
             mock_context.return_value = Mock()
 
-            result = execute_invoke_task("test-task")
+            result = _execute_api_task(failing_task, "test-task")
 
         assert result.status == "error"
         assert result.error_type == "RuntimeError"
@@ -354,18 +350,14 @@ class TestExecuteInvokeTask:
         assert result.error_type == "CancelledError"
 
     def test_execute_api_task_system_exit_is_normalized_to_error(self):
-        with (
-            patch("fast_domain.invoke.service.get_task_by_name") as mock_get,
-            patch("fast_domain.invoke.service.Context") as mock_context,
-        ):
+        with patch("fast_domain.invoke.service.Context") as mock_context:
             mock_task = Mock(resource_keys=())
             mock_task.api_enabled = True
             mock_task.should_track = False
             mock_task.body = Mock(side_effect=SystemExit(7))
-            mock_get.return_value = mock_task
             mock_context.return_value = Mock()
 
-            result = execute_invoke_task("test-task")
+            result = _execute_api_task(mock_task, "test-task")
 
         assert result.status == "error"
         assert result.error_type == "SystemExit"
@@ -373,7 +365,6 @@ class TestExecuteInvokeTask:
 
     def test_execute_api_task_tracking_disabled_globally(self):
         with (
-            patch("fast_domain.invoke.service.get_task_by_name") as mock_get,
             patch("fast_domain.invoke.service.Context") as mock_context,
             patch(
                 "fast_domain.invoke.service.get_task_tracking_settings",
@@ -384,10 +375,9 @@ class TestExecuteInvokeTask:
             mock_task.api_enabled = True
             mock_task.should_track = True
             mock_task.body = Mock(return_value=None)
-            mock_get.return_value = mock_task
             mock_context.return_value = Mock()
 
-            result = execute_invoke_task("tracked-task")
+            result = _execute_api_task(mock_task, "tracked-task")
 
         assert result.status == "success"
         assert result.task_log_id is None
@@ -408,15 +398,12 @@ class TestExecuteInvokeTask:
         tags = ["nightly"]
 
         monkeypatch.setattr(
-            "fast_domain.invoke.service.get_task_by_name",
-            lambda _name: sample,
-        )
-        monkeypatch.setattr(
             "fast_domain.invoke.service.get_task_tracking_settings",
             lambda: make_tracking_settings(enable_tracking=False),
         )
 
-        result = execute_invoke_task(
+        result = _execute_api_task(
+            sample,
             "sample.task",
             destination="/backups",
             tags=tags,
@@ -426,19 +413,31 @@ class TestExecuteInvokeTask:
         assert captured == {"destination": "/backups", "tags": tags}
         assert captured["tags"] is tags
 
-    def test_execute_api_task_rejects_unknown_parameters(self, monkeypatch):
+    async def test_execute_api_task_rejects_unknown_parameters(self, monkeypatch):
         @invoke_task
         def sample(c, destination=None):
             pass
 
         sample.api_enabled = True
+        calls = []
+
+        async def fake_execute(task, **kwargs):
+            calls.append(kwargs)
+            return TaskExecutionResult(status="success")
+
         monkeypatch.setattr(
             "fast_domain.invoke.service.get_task_by_name",
             lambda _name: sample,
         )
+        monkeypatch.setattr(
+            "fast_domain.invoke.subprocess_runner.execute_task_in_subprocess",
+            fake_execute,
+        )
 
         with pytest.raises(InvalidTaskExecutionParametersError):
-            execute_invoke_task("sample.task", unknown=True)
+            await execute_invoke_task_in_subprocess("sample.task", unknown=True)
+
+        assert calls == []
 
     def test_execute_api_task_truncates_sync_response_output(self, monkeypatch):
         @invoke_task
@@ -448,10 +447,6 @@ class TestExecuteInvokeTask:
 
         noisy.api_enabled = True
         monkeypatch.setattr(
-            "fast_domain.invoke.service.get_task_by_name",
-            lambda _name: noisy,
-        )
-        monkeypatch.setattr(
             "fast_domain.invoke.service.get_task_tracking_settings",
             lambda: make_tracking_settings(
                 enable_tracking=False,
@@ -459,7 +454,7 @@ class TestExecuteInvokeTask:
             ),
         )
 
-        result = execute_invoke_task("noisy.task")
+        result = _execute_api_task(noisy, "noisy.task")
 
         assert result.status == "success"
         assert len(result.stdout) <= 64
@@ -480,10 +475,6 @@ class TestExecuteInvokeTask:
 
         noisy_failure.api_enabled = True
         monkeypatch.setattr(
-            "fast_domain.invoke.service.get_task_by_name",
-            lambda _name: noisy_failure,
-        )
-        monkeypatch.setattr(
             "fast_domain.invoke.service.get_task_tracking_settings",
             lambda: make_tracking_settings(
                 enable_tracking=False,
@@ -491,7 +482,7 @@ class TestExecuteInvokeTask:
             ),
         )
 
-        result = execute_invoke_task("noisy.failure")
+        result = _execute_api_task(noisy_failure, "noisy.failure")
 
         assert result.status == "error"
         assert "stdout-secret" not in result.stdout
@@ -501,19 +492,15 @@ class TestExecuteInvokeTask:
         assert "Authorization: Bearer [REDACTED]" in result.stderr
         assert "token=[REDACTED]" in result.error_message
 
-    def test_execute_api_task_redacts_secret_split_across_writes(self, monkeypatch):
+    def test_execute_api_task_redacts_secret_split_across_writes(self):
         @invoke_task
         def split_secret(c):
             sys.stdout.write("password=")
             sys.stdout.write("split-secret")
 
         split_secret.api_enabled = True
-        monkeypatch.setattr(
-            "fast_domain.invoke.service.get_task_by_name",
-            lambda _name: split_secret,
-        )
 
-        result = execute_invoke_task("split.secret")
+        result = _execute_api_task(split_secret, "split.secret")
 
         assert "split-secret" not in result.stdout
         assert result.stdout == "password=[REDACTED]"
@@ -629,6 +616,9 @@ class TestExecuteInvokeTask:
         await execute_invoke_task_in_subprocess("sample", marker="m" * 64)
 
         assert len(calls) == 1
+        assert calls[0]["kwargs"] == {"marker": "m" * 64}
+        assert calls[0]["require_api_enabled"] is True
+        assert calls[0]["tracking_mode"] == "api"
 
 
 class TestEnqueueInvokeTask:

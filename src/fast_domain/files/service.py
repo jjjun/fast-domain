@@ -322,41 +322,6 @@ class FileUploadService:
     async def discard_staged_upload(self, staged: StagedUpload) -> None:
         await asyncio.to_thread(_unlink, staged.path)
 
-    async def save_file(self, file: UploadFile, file_path: Path) -> Dict[str, Any]:
-        relative_path = self.get_relative_path(file_path)
-        file_path.parent.mkdir(parents=True, exist_ok=True)
-        total_size = 0
-        content_checked = False
-        try:
-            with open(file_path, "wb") as f:
-                while chunk := await file.read(1024 * 1024):
-                    total_size += len(chunk)
-                    if total_size > self.settings.max_file_size:
-                        raise FileSizeExceededError(total_size, self.settings.max_file_size)
-                    if not content_checked:
-                        self.validate_file_content(
-                            filename=file.filename,
-                            content_type=getattr(file, "content_type", None),
-                            data=chunk,
-                        )
-                        content_checked = True
-                    f.write(chunk)
-        except Exception:
-            if file_path.exists():
-                file_path.unlink()
-            raise
-
-        mime_type, _ = mimetypes.guess_type(file.filename)
-
-        return {
-            "file_path": str(file_path),
-            "relative_path": relative_path,
-            "original_filename": file.filename,
-            "file_size": total_size,
-            "mime_type": mime_type,
-            "file_extension": file_path.suffix.lower(),
-        }
-
     async def upload_file(
         self,
         file: Union[UploadFile, bytes],

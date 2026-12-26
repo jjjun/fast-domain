@@ -4,11 +4,12 @@ import io
 import json
 
 import pytest
+from repom import AsyncBaseRepository
 from sqlalchemy.exc import OperationalError
 
+from fast_domain.assets.models.asset_item_audio import AssetItemAudioModel
+from fast_domain.assets.models.asset_item_video import AssetItemVideoModel
 from fast_domain.assets.repositories.asset_item import AssetItemRepository
-from fast_domain.assets.repositories.asset_item_audio import AssetItemAudioRepository
-from fast_domain.assets.repositories.asset_item_video import AssetItemVideoRepository
 from tests.fixtures.images import png_bytes
 
 MP3_BYTES = b"ID3\x04\x00\x00\x00\x00\x00\x00audio data"
@@ -94,7 +95,7 @@ async def test_create_audio_asset_upload(
     assert stored_item is not None
     assert stored_item.storage_path.startswith("assets/general/")
 
-    audio_repo = AssetItemAudioRepository(session=async_db_test)
+    audio_repo = AsyncBaseRepository(AssetItemAudioModel, session=async_db_test)
     stored_audio_records = await audio_repo.get_by("asset_item_id", stored_item.id)
     assert stored_audio_records
     assert stored_audio_records[0].duration_ms == 1234
@@ -134,7 +135,7 @@ async def test_create_video_asset_upload(
     stored_item = await repo.get_by("title", "Sample Video", single=True)
     assert stored_item is not None
 
-    video_repo = AssetItemVideoRepository(session=async_db_test)
+    video_repo = AsyncBaseRepository(AssetItemVideoModel, session=async_db_test)
     stored_video_records = await video_repo.get_by("asset_item_id", stored_item.id)
     assert stored_video_records
     assert stored_video_records[0].width == 1920
@@ -188,7 +189,7 @@ async def test_update_audio_asset_allows_title_and_note_only(
     assert stored_item.title == "After Audio"
     assert stored_item.note == "after note"
 
-    audio_repo = AssetItemAudioRepository(session=async_db_test)
+    audio_repo = AsyncBaseRepository(AssetItemAudioModel, session=async_db_test)
     stored_audio_records = await audio_repo.get_by("asset_item_id", item_id)
     assert stored_audio_records[0].duration_ms == 1234
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import threading
-from typing import Any, Callable, Dict, Iterable, List, Mapping
+from typing import Any, Callable, Dict, Iterable, List
 
 from fastapi import Query
 from pydantic import BaseModel
@@ -94,27 +94,6 @@ def pagination_params(
     """Return validated pagination parameters."""
 
     return {"offset": offset, "limit": limit}
-
-
-def extract_params(
-    local_vars: Mapping[str, Any],
-    exclude_keys: Iterable[str] | None = None,
-) -> Dict[str, Any]:
-    """Extract dependency parameters from local scope."""
-
-    default_exclude_keys = {"self", "cls", "params"}
-    exclude = set(exclude_keys or [])
-    exclude |= default_exclude_keys
-
-    params = dict(local_vars)
-    pagination = params.pop("pagination", {})
-    params.update(pagination)
-
-    for key in list(params.keys()):
-        if key in exclude:
-            del params[key]
-
-    return params
 
 
 def serialize_records(
@@ -286,7 +265,6 @@ __all__ = [
     "update_model_fields",
     "MAX_PAGE_SIZE",
     "pagination_params",
-    "extract_params",
     "serialize_records",
     "find_and_serialize",
     "async_find_and_serialize",

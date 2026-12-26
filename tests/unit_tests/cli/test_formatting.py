@@ -6,7 +6,7 @@ from fast_domain.cli.formatting import (
     format_level,
     should_use_color,
 )
-from fast_domain.invoke.io_capture import _Tee
+from fast_domain.invoke.io_capture import _CaptureProxy, capture_io
 
 
 class _Stream:
@@ -71,14 +71,18 @@ def test_should_use_color_uses_tty(monkeypatch):
     assert should_use_color(_Stream(False)) is False
 
 
-def test_should_use_color_uses_tee_original_tty(monkeypatch):
+def test_should_use_color_uses_capture_proxy_original_tty(monkeypatch):
     monkeypatch.delenv("NO_COLOR", raising=False)
     monkeypatch.delenv("FORCE_COLOR", raising=False)
     monkeypatch.delenv("CLICOLOR_FORCE", raising=False)
 
-    stream = _Tee(_Stream(True), SimpleNamespace(write=lambda data: None, flush=lambda: None))
+    stream = _CaptureProxy("stdout", _Stream(True))
 
     assert should_use_color(stream) is True
+    with capture_io(tee=True):
+        assert should_use_color(stream) is True
+    with capture_io(tee=False):
+        assert should_use_color(stream) is False
 
 
 def test_format_level_colors_known_levels():
