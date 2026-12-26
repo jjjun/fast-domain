@@ -26,6 +26,7 @@ Current fields:
 - `youtube_download_po_token_provider_enabled`
 - `youtube_download_po_token_provider_base_url`
 - `youtube_download_po_token_provider_version`
+- `youtube_download_player_client`
 - `youtube_download_ffmpeg_binary`
 - `youtube_download_ffprobe_binary`
 - `youtube_download_timeout_seconds`
@@ -68,6 +69,9 @@ Current fields:
 - `screenshot_blocked_resource_types`
 - `screenshot_allowed_formats`
 - `image_max_pixels`
+- `image_allowed_extensions`
+- `image_allowed_formats`
+- `audio_allowed_extensions`
 
 ## Default Values
 
@@ -91,6 +95,7 @@ AssetConfig(
     youtube_download_po_token_provider_enabled=False,
     youtube_download_po_token_provider_base_url="http://127.0.0.1:4416",
     youtube_download_po_token_provider_version="1.3.2",
+    youtube_download_player_client=None,
     youtube_download_ffmpeg_binary="ffmpeg",
     youtube_download_ffprobe_binary="ffprobe",
     youtube_download_timeout_seconds=60 * 30,
@@ -133,6 +138,9 @@ AssetConfig(
     screenshot_blocked_resource_types=["media", "font"],
     screenshot_allowed_formats=["PNG", "JPEG"],
     image_max_pixels=50_000_000,
+    image_allowed_extensions={".jpg", ".jpeg", ".png", ".gif", ".webp", ".avif"},
+    image_allowed_formats=["JPEG", "PNG", "GIF", "WEBP", "AVIF"],
+    audio_allowed_extensions={".mp3", ".wav", ".ogg"},
 )
 ```
 
@@ -428,7 +436,16 @@ subresources resolve from there rather than from the redirect destination.
 : Image formats accepted by the manual screenshot upload (`PUT /assets/links/{id}/screenshot`). Playwright captures are always stored as PNG and are not checked against this list.
 
 `image_max_pixels`
-: Maximum pixel count accepted by shared Pillow-based image validation. This applies to thumbnail upload, screenshot upload, downloaded thumbnails, and image ingestion paths that need server-side dimension detection.
+: Maximum pixel count (`width * height`) accepted by the shared Pillow-based image validation in `fast_domain.assets.services.image_validation`. It applies to every image asset upload (`POST /assets/images` and `get_or_create_uploaded_image_asset` when it creates a new asset), whether or not the caller supplies width and height. It also applies to manual thumbnail and screenshot uploads, to downloaded YouTube thumbnails, and to every image downloaded by `SyncAssetIngestionService.create_or_link_image_from_url`. `create_or_link_image_from_bytes` called directly applies it only when `width` or `height` is not greater than zero; see [Image URL Ingestion](./upload_field_resolution.md#image-url-ingestion). Playwright screenshot captures are not checked against it.
+
+`image_allowed_extensions`
+: File extensions (lowercase, with the leading dot) accepted for an image asset upload through `POST /assets/images` and `get_or_create_uploaded_image_asset`. For these uploads the set replaces `config.files.allowed_extensions`; the declared MIME type must still be listed in `config.files.allowed_mime_types`. `SyncAssetIngestionService` does not use this setting and checks the filename against `config.files.allowed_extensions`. See [Uploaded Media Validation](./README.md#uploaded-media-validation).
+
+`image_allowed_formats`
+: Image formats, as uppercase Pillow format names, accepted when an image asset is created through `POST /assets/images` or `get_or_create_uploaded_image_asset`. The staged file is checked against this list on every create, whether or not width and height are supplied. Thumbnails and screenshots use their own lists (`thumbnail_allowed_formats`, `screenshot_allowed_formats`), and `SyncAssetIngestionService` does not use this setting.
+
+`audio_allowed_extensions`
+: File extensions (lowercase, with the leading dot) accepted for an audio asset through `POST /assets/audios` and `AssetCreateService.create_audio_asset_from_bytes`. Adding an extension does not by itself admit another audio format: the declared MIME type and the detected content signature must each be `audio/mpeg`, `audio/wav`, or `audio/ogg`, a list that is fixed in `fast_domain.assets.services.audio_validation`.
 
 ## Failed Task Retry Policy
 
@@ -699,12 +716,17 @@ There are two current modes:
 
 ## Task Discovery Note
 
-The asset tasks are discovered from `src/fast_domain/assets/tasks/assets/` and currently expose:
+The asset tasks are discovered from `src/fast_domain/assets/tasks/assets/`. That
+package is the source of the task names; `uv run invoke --list` prints the names
+registered under the current configuration. The package currently exposes:
 
 - `assets.purge`
 - `assets.restore`
 - `assets.verify`
 - `assets.verify-failed`
+- `assets.retry-backlog`
+- `assets.abandon-exhausted`
+- `assets.reinstate-abandoned`
 - `assets.link.check-sites`
 - `assets.link.sync-screenshots`
 - `assets.link.check-sites-failed`
@@ -714,6 +736,10 @@ The asset tasks are discovered from `src/fast_domain/assets/tasks/assets/` and c
 - `assets.youtube.download`
 - `assets.youtube.download-failed`
 - `assets.youtube.delete-downloads`
+
+`assets.retry-backlog`, `assets.abandon-exhausted`, and
+`assets.reinstate-abandoned` are described under
+[Failed Task Retry Policy](#failed-task-retry-policy).
 
 `assets.purge` accepts:
 
@@ -786,11 +812,12 @@ expected type are reported as `skipped_deleted`.
 - no default cron schedule
 
 Client-initiated requests should use
-`POST /assets/youtubes/{item_id}/download-request`. That endpoint marks the
-asset `queued`, stores TaskLog / ARQ job IDs, and enqueues
-`assets.youtube.download` for the single asset with `force=false`. It rejects
-assets in `manual` download status; use the invoke task directly with explicit
-`force=True` only for operator-controlled overrides. Worker execution
+`POST /assets/youtubes/{item_id}/download-request`. That endpoint enqueues
+`assets.youtube.download` for the single asset with `force=false`; the steps it
+performs and their order are listed under
+[YouTube Download Lifecycle](./api_and_lifecycle.md#youtube-download-lifecycle).
+It rejects assets in `manual` download status; use the invoke task directly with
+explicit `force=True` only for operator-controlled overrides. Worker execution
 transitions the asset through `processing` to `downloaded` or `failed`.
 
 `YoutubeDownloadService` does not add service-internal parallel download

@@ -66,8 +66,9 @@ Create endpoints exist for all five types.
 `POST /assets/images` accepts the extensions in
 `config.assets.image_allowed_extensions` (by default `.jpg`, `.jpeg`, `.png`,
 `.gif`, `.webp`, and `.avif`). The staged file is always validated as an image,
-even when width and height are supplied, and its format must be listed in
-`config.assets.image_allowed_formats`.
+even when width and height are supplied: its format must be listed in
+`config.assets.image_allowed_formats`, and its pixel count must not exceed
+`config.assets.image_max_pixels`.
 
 `POST /assets/audios` accepts the extensions in
 `config.assets.audio_allowed_extensions` (by default `.mp3`, `.wav`, and
@@ -93,7 +94,8 @@ Expected behavior:
 
 - unauthenticated: `401`
 - authenticated non-admin user: `403`
-- authenticated admin: `200` / `201`
+- authenticated admin: `200` on success; the create endpoints also return `200`,
+  not `201`
 
 Use this API for CRUD, tagging, and operational management.
 
@@ -636,10 +638,11 @@ Download tasks:
 - `assets.youtube.delete-downloads`
 
 Clients can request a download through `POST /assets/youtubes/{id}/download-request`.
-The endpoint marks the YouTube asset as `queued`, enqueues
-`assets.youtube.download` for that asset through ARQ, and stores the returned
-TaskLog / ARQ job IDs on the asset. Workers transition the asset to
-`processing`, then to `downloaded` or `failed`.
+The endpoint enqueues `assets.youtube.download` for that asset through ARQ. It
+marks the YouTube asset as `queued` only after the enqueue has succeeded; the
+order of its steps and the enqueue-failure path are described in
+[YouTube Download Lifecycle](./api_and_lifecycle.md#youtube-download-lifecycle).
+Workers transition the asset to `processing`, then to `downloaded` or `failed`.
 
 Admins can delete downloaded media without deleting the parent YouTube asset
 through `DELETE /assets/youtubes/{id}/download`. This removes the stored

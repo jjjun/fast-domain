@@ -144,34 +144,32 @@ class AssetVerificationService(BalancedBatchMixin[int, AssetVerificationResult])
 
 `assets.verify` / `assets.link.check-sites` / `assets.link.sync-screenshots` / `assets.youtube.sync-thumbnails` の既定 `mode` は `balanced` です。`assets.youtube.download` は例外で、既定 `mode="new"` であり、受け付ける `mode` は `new` / `failed` / `all` のみです（`balanced` と `stale` は指定できません）。
 
+`assets.youtube.sync-thumbnails` を例に、task が受け取る引数と処理の順序を示します。task 本体の引数は次のとおりです。
+
 ```python
-@task(track=True, api_enabled=True, arq_cron={"hour": 20, "minute": 30})
 def sync_thumbnails(
-    c,
-    asset_ids: str = None,
-    limit: int = 100,
-    mode: str = "balanced",
-    force: bool = False,
+    c, asset_ids: str = None, limit: int = 100, mode: str = "balanced", force: bool = False
 ):
-    parsed_ids = _parse_asset_ids(asset_ids) if asset_ids and str(asset_ids).strip() else None
-    parsed_mode = _parse_maintenance_mode(mode, allow_balanced=True)
-
-    if parsed_ids:
-        return _execute_sync_youtube_thumbnails(
-            asset_ids=parsed_ids,
-            mode="all",
-            force=force,
-            source="api",
-        )
-
-    if parsed_mode == "balanced":
-        return _execute_sync_youtube_thumbnails_balanced(limit=limit, force=force)
-    return _execute_sync_youtube_thumbnails(mode=parsed_mode, limit=limit, force=force)
+    ...
 ```
 
-`asset_ids` 指定時だけ `source="api"` を渡し、balanced / selector 経路は `_execute_*` の既定 `source="cron"` を使います。
-`mode="new"`, `mode="stale"`, `mode="all"`, `mode="failed"` を明示した場合は balanced ではなく通常の selector 経路を使います。
-failed retry 用の定期実行は、引き続き `*-failed` task を使います。
+この task は `@task(track=True, api_enabled=True, arq_cron=...)` で登録されています。`arq_cron` の内容は次のとおりです。
+
+- cron は毎日 20 時 30 分に、既定の引数でこの task を実行します。
+- cron 実行のタイムアウトは、`config.assets.external_fetch_deadline_seconds` に 100 を掛けた秒数です。100 は `limit` の既定値と同じ値です。`external_fetch_deadline_seconds` が既定値の 60 秒であれば、タイムアウトは 6000 秒になります。
+
+ほかの task の実行時刻と、時刻を評価するタイムゾーンは、[Assets Configuration の Task Discovery Note](./configuration.md#task-discovery-note) を参照してください。
+
+task 本体は次の順序で処理します。
+
+1. `asset_ids` が指定されていれば、ID のリストに変換します。
+2. ID が指定されている場合は、`mode` を検証せずに、指定された ID だけを処理して結果を返します。このときは `source="api"` を渡します。
+3. ID が指定されていない場合は、`mode` を検証します。`balanced`、`new`、`stale`、`all`、`failed` 以外の値は `ValueError` になります。
+4. `mode` が `balanced` のときは `YoutubeThumbnailSyncService.sync_thumbnails_balanced()` を呼びます。`new`、`stale`、`all`、`failed` のときは balanced を使わず、`YoutubeThumbnailSyncService.sync_thumbnails(mode=...)` で通常の selector 経路を使います。どちらの場合も `source="cron"` を渡します。
+
+`source` は、asset ごとの job log に記録する実行元です。値の意味は [Assets Guide の Writer](./README.md#writer) を参照してください。
+
+failed retry 用の定期実行には、`*-failed` task を使います。
 
 ---
 

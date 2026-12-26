@@ -219,12 +219,13 @@ subprocess timeouts before yt-dlp itself would give up; the bound keeps one
 timeout of headroom. A forced retry of a row that is not yet past that bound
 still returns `skipped_processing`.
 
-`_query_download_candidates` (and the equivalent thumbnail candidate query)
-order results deterministically: `download_requested_at` ascending with nulls
-last, then `asset_item_id` ascending (thumbnail candidates, which have no
-request timestamp, order by `asset_item_id` alone). This keeps a `LIMIT` on
-the candidate query stable across calls so a consistently-failing subset of
-rows cannot starve the rest of the queue.
+`_query_download_candidates` orders results deterministically:
+`download_requested_at` ascending with nulls last, then `asset_item_id`
+ascending. This keeps a `LIMIT` on the candidate query stable across calls so a
+consistently-failing subset of rows cannot starve the rest of the queue. The
+thumbnail candidate query has no request timestamp and is ordered by its
+attempted-at timestamp instead; that order is described under
+[Failed Task Retry Policy](./configuration.md#failed-task-retry-policy).
 
 ### Download Progress
 
@@ -328,15 +329,37 @@ All create endpoints go through `AssetCreateService` and a type strategy.
 High-level flow:
 
 1. parse request payload
-2. build canonical identity
-3. check duplicate identity across active and soft-deleted rows
-4. validate type-specific rules
-5. for file-backed assets, upload the file under `upload_kind="asset"`
-6. create `AssetItemModel`
-7. create detail row
-8. commit
+2. for file-backed assets, stage the uploaded file
+3. build canonical identity, check duplicate identity across active and
+   soft-deleted rows, and validate type-specific rules
+4. for file-backed assets, store the staged file under `upload_kind="asset"`
+   (for `video`, a stored file whose extension is not `.mp4` is rejected after
+   this step, and the stored file is removed)
+5. create `AssetItemModel`
+6. create detail row
+7. commit
+8. enqueue verification for audio and video when ARQ is enabled
 9. serialize response
-10. enqueue verification for audio and video when needed
+
+The order inside step 3 depends on the asset type:
+
+- `audio`, `video`, `image`: the type-specific rules are validated first (for
+  `image` this includes validating the staged file as an image). The identity is
+  then built from the content hash and checked for duplicates.
+- `youtube`: metadata is resolved first, and the identity is built from the
+  `video_id` it yields. The duplicate check follows, and the type-specific rules
+  are validated last.
+- `link`: the identity is built from the normalized URL and checked for
+  duplicates before page metadata is fetched. The type-specific rules are
+  validated last.
+
+[End-to-End Flow](./upload_field_resolution.md#end-to-end-flow) lists the steps
+of each type.
+
+`SyncAssetIngestionService` image ingestion is not a create endpoint and has its
+own order: it looks up the identity before it resolves dimensions or validates
+the create payload, and it returns an existing active asset unchanged. See
+[Image URL Ingestion](./upload_field_resolution.md#image-url-ingestion).
 
 ### Service Create-Or-Get Flow
 
@@ -383,7 +406,9 @@ The YouTube and link helpers also accept `metadata=`: the fetched metadata
 dict returned by the corresponding fetch helper, not the `meta` JSON supplied
 through `meta_extra`. Passing it skips the network fetch. YouTube metadata
 must include a valid `video_id` matching every supplied `video_id` or parsed
-`video_url`; a missing `youtube_url` is filled with the canonical watch URL.
+`video_url`. Its `youtube_url` is always replaced with the canonical watch URL
+built from that `video_id` (`https://www.youtube.com/watch?v=<video_id>`),
+whether or not the dict already has one.
 Link metadata may be `{}`, which preserves the normal link-title fallback.
 
 For an ingestion flow that fetches many external assets, first build the

@@ -49,7 +49,7 @@ The current implementation does not treat every create response as final.
    - use client `title` if non-empty
    - otherwise use the uploaded filename stem
    - otherwise use `Uploaded <AssetType>`
-5. The strategy detects zero-valued image dimensions (`image` only), then validates the create payload.
+5. For `image` only, the strategy first validates the staged file as an image, whether or not the client sent dimensions, and replaces a zero `width` or `height` with the detected value. For every type, the strategy then validates the create payload.
 6. The server checks duplicate identity against active and soft-deleted assets.
 7. The server stores the staged file under the asset upload area. For `video`, a stored file whose extension is not `.mp4` is then rejected and the stored file is removed.
 8. The server inserts `AssetItemModel` and the type-specific detail row.
@@ -59,9 +59,9 @@ The current implementation does not treat every create response as final.
 ### Non-file assets: `youtube`, `link`
 
 1. The client sends JSON.
-2. The strategy extracts or fetches metadata from the URL.
-3. The server derives canonical identity.
-4. The server applies fallback title and metadata values when client values are omitted.
+2. For `youtube`, the strategy extracts the video ID from the URL and resolves metadata. The server then derives canonical identity and checks duplicate identity against active and soft-deleted assets.
+3. For `link`, the server derives canonical identity from the URL and checks duplicate identity against active and soft-deleted assets. The strategy then fetches metadata from the URL.
+4. The server applies fallback title and metadata values when client values are omitted, then validates the create payload.
 5. The server inserts the asset row and detail row.
 
 ## Common Rules
@@ -213,10 +213,13 @@ Server-derived at create time:
 - `content_url`
 - `verification_status="not_required"`
 
-Conditional server behavior:
+Server validation and dimensions:
 
-- if `width == 0` or `height == 0`, the server reads the uploaded image and detects the dimensions before save; only the zero-valued field is replaced by the detected value
-- a non-zero client-provided `width` or `height` is stored as-is (no detection at all when both are non-zero)
+- the server always opens the staged file and validates it as an image before save, whatever `width` and `height` the client sent
+- the image format must be allowed and the pixel count must be within the configured limit; see [Uploaded Media Validation](./README.md#uploaded-media-validation)
+- a file that fails this image validation is rejected with `422` and the detail `Failed to validate image`
+- a `width` or `height` of `0` is replaced by the value detected during that validation; each of the two fields is resolved on its own
+- a positive client-provided `width` or `height` is stored as-is and is not compared with the detected value; a negative value is rejected with `422`
 
 Client integration note:
 
@@ -234,7 +237,16 @@ External fetch behavior:
 - exceeding the limit fails the download with `ServiceError` (`too many redirects while downloading image`)
 - a failed download raises `ServiceError("Failed to download image from URL")` chained from the original error, and logs one ERROR record with the exception type, HTTP status code, and host only; the URL userinfo and query string never reach the log because httpx and requests put the full request URL into their error text
 
-Width and height follow the same rule as image upload: only zero values are detected from the image bytes.
+Width and height are not resolved the way `POST /assets/images` resolves them:
+
+- when both `width` and `height` are greater than zero, they are stored as given, and the bytes are not opened as an image to detect dimensions
+- otherwise the bytes are validated as an image, and each value that is not greater than zero is replaced by the detected one
+
+`create_or_link_image_from_url` also validates the downloaded bytes as an image before this step, whatever `width` and `height` are, so `image_max_pixels` applies to every download. A download whose detected format is not `JPEG`, `PNG`, `GIF`, `WEBP`, or `AVIF` is rejected; that list is the fixed table used by `canonical_image_file_metadata` in `fast_domain.assets.services.image_validation`. Either rejection fails the download with the `ServiceError` described above.
+
+`create_or_link_image_from_bytes` called directly with both values greater than zero does not apply `image_max_pixels`; the file service still checks the extension, MIME type, content signature, and size.
+
+Neither entry point uses `image_allowed_extensions` or `image_allowed_formats`; their entries in [Configuration](./configuration.md#what-each-field-means) say which paths they cover.
 
 ### YouTube
 

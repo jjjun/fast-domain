@@ -142,10 +142,9 @@ link_metadata = await AssetCreateService.fetch_link_metadata(
 Pass the fetched metadata dict through the `metadata=` keyword when calling
 `get_or_create_youtube_asset()` or `get_or_create_link_asset()`. This is not
 the `meta` JSON passed through `meta_extra`, and it skips the helper's network
-fetch. YouTube metadata must contain a valid `video_id` that matches every
-provided `video_id` and `video_url`; the helper fills a missing `youtube_url`
-with the canonical watch URL. Link `metadata={}` is valid and retains the
-usual title fallback.
+fetch. The rules the dict must meet for YouTube and for links, and how the
+helper rewrites its `youtube_url`, are described in
+[Service Create-Or-Get Flow](./api_and_lifecycle.md#service-create-or-get-flow).
 
 The recommended batch pattern is: use
 `AssetIdentityService.build_youtube_identity()` or `build_link_identity()` and
@@ -191,11 +190,10 @@ Use `PATCH /assets/youtubes/{id}/download` to change those settings after create
 
 Use `POST /assets/youtubes/{id}/download-request` when a client wants to request
 an immediate worker-backed download for one YouTube asset. The request body may
-include `download_mode`; the server sets `download_requested=true`, enqueues
-`assets.youtube.download` through ARQ, then marks the asset
-`download_status="queued"` with `task_log_id` / `arq_job_id` for task polling.
-If enqueue fails, the asset is marked `failed` and is never left in `queued`
-without an ARQ job id.
+include `download_mode`, and the response carries `task_log_id` and `arq_job_id`
+for task polling. The steps the endpoint performs, their order, and what happens
+when the enqueue fails are described in
+[YouTube Download Lifecycle](./api_and_lifecycle.md#youtube-download-lifecycle).
 
 Sending `download_requested=false` to `PATCH /assets/youtubes/{id}/download`
 attempts to abort a queued ARQ job. Successful queued cancellation resets the
