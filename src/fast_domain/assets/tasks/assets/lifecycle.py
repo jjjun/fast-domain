@@ -7,7 +7,10 @@ from fast_domain.assets.models.asset_item import AssetItemModel
 from fast_domain.assets.repositories.asset_item import SyncAssetItemRepository
 from fast_domain.assets.services.asset_purge_service import AssetPurgeService
 from fast_domain.assets.services.asset_restore_service import AssetRestoreService
-from fast_domain.assets.tasks.assets.common import _parse_asset_ids
+from fast_domain.assets.tasks.assets.common import (
+    _parse_asset_ids,
+    _parse_optional_asset_ids,
+)
 from fast_domain.config import config as fast_domain_config
 
 
@@ -130,7 +133,7 @@ def _select_deleted_asset_ids() -> list[int]:
 
 def purge(c, limit: int = None, asset_ids: str = None, retention_days: int = None):
     """Purge retained soft-deleted assets and delete owned files when present."""
-    parsed_asset_ids = _parse_asset_ids(asset_ids) if asset_ids and str(asset_ids).strip() else None
+    parsed_asset_ids = _parse_optional_asset_ids(asset_ids)
     parsed_limit = _parse_optional_non_negative_int(limit, name="limit")
     parsed_retention_days = _parse_optional_non_negative_int(
         retention_days,

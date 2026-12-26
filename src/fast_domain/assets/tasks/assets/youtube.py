@@ -1,17 +1,34 @@
 from repom.database import get_reusable_sync_session
 
 from fast_domain.assets.tasks.assets.common import (
-    _build_task_result,
     _external_fetch_cron_timeout,
     _parse_asset_ids,
     _parse_maintenance_mode,
+    _parse_mode,
+    _parse_optional_asset_ids,
+    _run_maintenance_job,
     _serialize_result_fields,
+    _serialize_status_message_result,
 )
 from fast_domain.invoke import task
 
+# The statuses that the thumbnail sync counters count, and the counters of a
+# thumbnail sync result in result order. A status that is in none of these
+# groups is in no counter.
+_THUMBNAIL_SYNCED = frozenset({"synced"})
+_THUMBNAIL_FAILED = frozenset({"failed"})
+_THUMBNAIL_SKIPPED = frozenset({"skipped_manual", "not_found"})
 
-def _serialize_status_message_result(result) -> dict:
-    return _serialize_result_fields(result, ("asset_id", "status", "message"))
+_THUMBNAIL_COUNTS = {
+    "synced_count": _THUMBNAIL_SYNCED,
+    "failed_count": _THUMBNAIL_FAILED,
+    "skipped_count": _THUMBNAIL_SKIPPED,
+}
+_THUMBNAIL_BALANCED_COUNTS = {
+    "processed_count": _THUMBNAIL_SYNCED,
+    "failed_count": _THUMBNAIL_FAILED,
+    "skipped_count": _THUMBNAIL_SKIPPED,
+}
 
 
 def _execute_sync_youtube_thumbnails(
@@ -28,9 +45,10 @@ def _execute_sync_youtube_thumbnails(
         YoutubeThumbnailSyncService,
     )
 
-    with get_reusable_sync_session() as session:
-        service = YoutubeThumbnailSyncService(session=session)
-        results = service.sync_thumbnails(
+    return _run_maintenance_job(
+        session_scope=get_reusable_sync_session,
+        service_class=YoutubeThumbnailSyncService,
+        call=lambda service: service.sync_thumbnails(
             mode=mode,
             asset_ids=asset_ids,
             limit=limit,
@@ -38,16 +56,9 @@ def _execute_sync_youtube_thumbnails(
             retry_after_days=retry_after_days,
             max_retries=max_retries,
             source=source,
-        )
-
-    return _build_task_result(
+        ),
         mode=mode,
-        results=results,
-        status_groups={
-            "synced_count": {"synced"},
-            "failed_count": {"failed"},
-            "skipped_count": {"skipped_manual", "not_found"},
-        },
+        status_groups=_THUMBNAIL_COUNTS,
         result_serializer=_serialize_status_message_result,
     )
 
@@ -62,18 +73,14 @@ def _execute_sync_youtube_thumbnails_balanced(
         YoutubeThumbnailSyncService,
     )
 
-    with get_reusable_sync_session() as session:
-        service = YoutubeThumbnailSyncService(session=session)
-        results = service.sync_thumbnails_balanced(limit=limit, force=force, source=source)
-
-    return _build_task_result(
+    return _run_maintenance_job(
+        session_scope=get_reusable_sync_session,
+        service_class=YoutubeThumbnailSyncService,
+        call=lambda service: service.sync_thumbnails_balanced(
+            limit=limit, force=force, source=source
+        ),
         mode="balanced",
-        results=results,
-        status_groups={
-            "processed_count": {"synced"},
-            "failed_count": {"failed"},
-            "skipped_count": {"skipped_manual", "not_found"},
-        },
+        status_groups=_THUMBNAIL_BALANCED_COUNTS,
         result_serializer=_serialize_status_message_result,
     )
 
@@ -92,9 +99,10 @@ def _execute_download_youtube_assets(
         YoutubeDownloadService,
     )
 
-    with get_reusable_sync_session() as session:
-        service = YoutubeDownloadService(session=session)
-        results = service.download_assets(
+    return _run_maintenance_job(
+        session_scope=get_reusable_sync_session,
+        service_class=YoutubeDownloadService,
+        call=lambda service: service.download_assets(
             mode=mode,
             asset_ids=asset_ids,
             limit=limit,
@@ -102,11 +110,8 @@ def _execute_download_youtube_assets(
             retry_after_days=retry_after_days,
             max_retries=max_retries,
             source=source,
-        )
-
-    return _build_task_result(
+        ),
         mode=mode,
-        results=results,
         status_groups={
             "downloaded_count": {"downloaded"},
             "failed_count": {"failed"},
@@ -127,13 +132,11 @@ def _execute_delete_youtube_downloads(*, asset_ids: list[int]) -> dict:
         YoutubeDownloadService,
     )
 
-    with get_reusable_sync_session() as session:
-        service = YoutubeDownloadService(session=session)
-        results = service.delete_downloads(asset_ids=asset_ids)
-
-    return _build_task_result(
+    return _run_maintenance_job(
+        session_scope=get_reusable_sync_session,
+        service_class=YoutubeDownloadService,
+        call=lambda service: service.delete_downloads(asset_ids=asset_ids),
         mode="asset_ids",
-        results=results,
         status_groups={
             "deleted_count": {"deleted"},
             "failed_count": {"failed", "failed_file_delete"},
@@ -152,12 +155,7 @@ def _execute_delete_youtube_downloads(*, asset_ids: list[int]) -> dict:
 
 
 def _parse_download_mode(mode: str) -> str:
-    normalized = (mode or "").strip().lower()
-    valid_modes = {"new", "failed", "all"}
-    if normalized not in valid_modes:
-        choices = ", ".join(sorted(valid_modes))
-        raise ValueError(f"mode must be one of: {choices}")
-    return normalized
+    return _parse_mode(mode, {"new", "failed", "all"})
 
 
 @task(
@@ -169,7 +167,7 @@ def sync_thumbnails(
     c, asset_ids: str = None, limit: int = 100, mode: str = "balanced", force: bool = False
 ):
     """Sync YouTube thumbnails by downloading images from thumbnail URLs."""
-    parsed_ids = _parse_asset_ids(asset_ids) if asset_ids and str(asset_ids).strip() else None
+    parsed_ids = _parse_optional_asset_ids(asset_ids)
 
     if parsed_ids:
         return _execute_sync_youtube_thumbnails(
@@ -215,7 +213,7 @@ def download(
     force: bool = False,
 ):
     """Download requested YouTube assets with yt-dlp."""
-    parsed_ids = _parse_asset_ids(asset_ids) if asset_ids and str(asset_ids).strip() else None
+    parsed_ids = _parse_optional_asset_ids(asset_ids)
 
     if parsed_ids:
         return _execute_download_youtube_assets(

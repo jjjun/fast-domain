@@ -1,4 +1,5 @@
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable, Mapping
+from contextlib import AbstractContextManager
 from typing import Any
 
 from fast_domain.config import config as fast_domain_config
@@ -32,16 +33,32 @@ def _parse_asset_ids(asset_ids: str) -> list[int]:
     return parsed_ids
 
 
-def _parse_maintenance_mode(mode: str, *, allow_balanced: bool = False) -> str:
+def _parse_optional_asset_ids(asset_ids: str | None) -> list[int] | None:
+    """Parse `asset_ids` when a task was given some; a blank value means none."""
+    if asset_ids and str(asset_ids).strip():
+        return _parse_asset_ids(asset_ids)
+    return None
+
+
+def _parse_mode(mode: str, valid_modes: Collection[str]) -> str:
     normalized = (mode or "").strip().lower()
-    valid_modes = BALANCED_MAINTENANCE_MODES if allow_balanced else MAINTENANCE_MODES
     if normalized not in valid_modes:
         choices = ", ".join(sorted(valid_modes))
         raise ValueError(f"mode must be one of: {choices}")
     return normalized
 
 
-def _count_by_status(results: Iterable[Any], status_groups: dict[str, set[str]]) -> dict[str, int]:
+def _parse_maintenance_mode(mode: str, *, allow_balanced: bool = False) -> str:
+    return _parse_mode(
+        mode,
+        BALANCED_MAINTENANCE_MODES if allow_balanced else MAINTENANCE_MODES,
+    )
+
+
+def _count_by_status(
+    results: Iterable[Any],
+    status_groups: Mapping[str, Collection[str]],
+) -> dict[str, int]:
     result_list = list(results)
     return {
         key: sum(1 for result in result_list if getattr(result, "status", None) in statuses)
@@ -53,11 +70,15 @@ def _serialize_result_fields(result: Any, fields: tuple[str, ...]) -> dict[str, 
     return {field: getattr(result, field) for field in fields}
 
 
+def _serialize_status_message_result(result: Any) -> dict[str, Any]:
+    return _serialize_result_fields(result, ("asset_id", "status", "message"))
+
+
 def _build_task_result(
     *,
     mode: str,
     results: Iterable[Any],
-    status_groups: dict[str, set[str]],
+    status_groups: Mapping[str, Collection[str]],
     result_serializer: Callable[[Any], dict[str, Any]],
     extra: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
@@ -67,3 +88,33 @@ def _build_task_result(
     payload.update(_count_by_status(result_list, status_groups))
     payload["results"] = [result_serializer(result) for result in result_list]
     return payload
+
+
+def _run_maintenance_job(
+    *,
+    session_scope: Callable[[], AbstractContextManager[Any]],
+    service_class: Callable[..., Any],
+    call: Callable[[Any], Iterable[Any]],
+    mode: str,
+    status_groups: Mapping[str, Collection[str]],
+    result_serializer: Callable[[Any], dict[str, Any]],
+    extra: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Run one service call inside a session scope and build the task result.
+
+    The executor passes `session_scope` and `service_class` so that both are
+    looked up in the executor's own module at call time. `status_groups` maps
+    each counter of the result, in result order, to the statuses it counts; a
+    status that is in no group is reported in `results` only. The result is
+    built after the session scope is left.
+    """
+    with session_scope() as session:
+        results = call(service_class(session=session))
+
+    return _build_task_result(
+        mode=mode,
+        results=results,
+        status_groups=status_groups,
+        result_serializer=result_serializer,
+        extra=extra,
+    )

@@ -5,10 +5,25 @@ from fast_domain.assets.services.asset_verification_service import (
     serialize_verification_result,
 )
 from fast_domain.assets.tasks.assets.common import (
-    _build_task_result,
-    _parse_asset_ids,
     _parse_maintenance_mode,
+    _parse_optional_asset_ids,
+    _run_maintenance_job,
 )
+
+# The statuses that the verification counters count, and the counters of a
+# verification result in result order. A status that is in neither group is in
+# no counter.
+_VERIFICATION_DONE = frozenset({"verified", "mismatch"})
+_VERIFICATION_FAILED = frozenset({"verification_failed"})
+
+_VERIFICATION_COUNTS = {
+    "verified_count": _VERIFICATION_DONE,
+    "failed_count": _VERIFICATION_FAILED,
+}
+_VERIFICATION_BALANCED_COUNTS = {
+    "processed_count": _VERIFICATION_DONE,
+    "failed_count": _VERIFICATION_FAILED,
+}
 
 
 def _execute_verify_assets(
@@ -21,9 +36,10 @@ def _execute_verify_assets(
     max_retries: int | None = None,
     force: bool = False,
 ) -> dict:
-    with get_reusable_sync_transaction() as session:
-        service = AssetVerificationService(session=session)
-        results = service.verify_assets(
+    return _run_maintenance_job(
+        session_scope=get_reusable_sync_transaction,
+        service_class=AssetVerificationService,
+        call=lambda service: service.verify_assets(
             asset_ids=asset_ids,
             limit=limit,
             mode=mode,
@@ -31,15 +47,9 @@ def _execute_verify_assets(
             retry_after_days=retry_after_days,
             max_retries=max_retries,
             force=force,
-        )
-
-    return _build_task_result(
+        ),
         mode=mode,
-        results=results,
-        status_groups={
-            "verified_count": {"verified", "mismatch"},
-            "failed_count": {"verification_failed"},
-        },
+        status_groups=_VERIFICATION_COUNTS,
         result_serializer=serialize_verification_result,
         extra={"requested_ids": asset_ids or []},
     )
@@ -50,17 +60,12 @@ def _execute_verify_assets_balanced(
     limit: int,
     source: str = "scheduled",
 ) -> dict:
-    with get_reusable_sync_transaction() as session:
-        service = AssetVerificationService(session=session)
-        results = service.verify_assets_balanced(limit=limit, source=source)
-
-    return _build_task_result(
+    return _run_maintenance_job(
+        session_scope=get_reusable_sync_transaction,
+        service_class=AssetVerificationService,
+        call=lambda service: service.verify_assets_balanced(limit=limit, source=source),
         mode="balanced",
-        results=results,
-        status_groups={
-            "processed_count": {"verified", "mismatch"},
-            "failed_count": {"verification_failed"},
-        },
+        status_groups=_VERIFICATION_BALANCED_COUNTS,
         result_serializer=serialize_verification_result,
         extra={"requested_ids": []},
     )
@@ -68,7 +73,7 @@ def _execute_verify_assets_balanced(
 
 def verify(c, asset_ids: str = None, limit: int = None, mode: str = "balanced"):
     """Verify audio and video metadata, optionally by explicit asset IDs."""
-    parsed_ids = _parse_asset_ids(asset_ids) if asset_ids and str(asset_ids).strip() else None
+    parsed_ids = _parse_optional_asset_ids(asset_ids)
     parsed_mode = _parse_maintenance_mode(mode, allow_balanced=True)
     if parsed_ids:
         return _execute_verify_assets(parsed_ids, mode="all", source="manual")

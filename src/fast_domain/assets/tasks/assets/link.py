@@ -1,13 +1,36 @@
 from repom.database import get_reusable_sync_session
 
 from fast_domain.assets.tasks.assets.common import (
-    _build_task_result,
     _external_fetch_cron_timeout,
-    _parse_asset_ids,
     _parse_maintenance_mode,
+    _parse_optional_asset_ids,
+    _run_maintenance_job,
     _serialize_result_fields,
+    _serialize_status_message_result,
 )
 from fast_domain.invoke import task
+
+# The statuses that the site check counters count. A status that is in none of
+# these groups is in no counter.
+_SITE_CHECK_OK = frozenset({"ok"})
+_SITE_CHECK_REDIRECT = frozenset({"redirect"})
+_SITE_CHECK_FAILED = frozenset({"error", "timeout"})
+_SITE_CHECK_SKIPPED = frozenset({"not_found"})
+
+# The counters of a site check result, in result order.
+_SITE_CHECK_COUNTS = {
+    "ok_count": _SITE_CHECK_OK,
+    "redirect_count": _SITE_CHECK_REDIRECT,
+    "error_count": _SITE_CHECK_FAILED,
+    "skipped_count": _SITE_CHECK_SKIPPED,
+}
+_SITE_CHECK_BALANCED_COUNTS = {
+    "processed_count": _SITE_CHECK_OK | _SITE_CHECK_REDIRECT,
+    "failed_count": _SITE_CHECK_FAILED,
+    "skipped_count": _SITE_CHECK_SKIPPED,
+    "ok_count": _SITE_CHECK_OK,
+    "redirect_count": _SITE_CHECK_REDIRECT,
+}
 
 
 def _serialize_site_check_result(result) -> dict:
@@ -15,10 +38,6 @@ def _serialize_site_check_result(result) -> dict:
         result,
         ("asset_id", "status", "http_status", "message"),
     )
-
-
-def _serialize_status_message_result(result) -> dict:
-    return _serialize_result_fields(result, ("asset_id", "status", "message"))
 
 
 def _execute_check_link_sites(
@@ -33,9 +52,10 @@ def _execute_check_link_sites(
 ) -> dict:
     from fast_domain.assets.services.link_site_check_service import LinkSiteCheckService
 
-    with get_reusable_sync_session() as session:
-        service = LinkSiteCheckService(session=session)
-        results = service.check_sites(
+    return _run_maintenance_job(
+        session_scope=get_reusable_sync_session,
+        service_class=LinkSiteCheckService,
+        call=lambda service: service.check_sites(
             mode=mode,
             asset_ids=asset_ids,
             limit=limit,
@@ -43,17 +63,9 @@ def _execute_check_link_sites(
             retry_after_days=retry_after_days,
             max_retries=max_retries,
             source=source,
-        )
-
-    return _build_task_result(
+        ),
         mode=mode,
-        results=results,
-        status_groups={
-            "ok_count": {"ok"},
-            "redirect_count": {"redirect"},
-            "error_count": {"error", "timeout"},
-            "skipped_count": {"not_found"},
-        },
+        status_groups=_SITE_CHECK_COUNTS,
         result_serializer=_serialize_site_check_result,
     )
 
@@ -66,20 +78,14 @@ def _execute_check_link_sites_balanced(
 ) -> dict:
     from fast_domain.assets.services.link_site_check_service import LinkSiteCheckService
 
-    with get_reusable_sync_session() as session:
-        service = LinkSiteCheckService(session=session)
-        results = service.check_sites_balanced(limit=limit, force=force, source=source)
-
-    return _build_task_result(
+    return _run_maintenance_job(
+        session_scope=get_reusable_sync_session,
+        service_class=LinkSiteCheckService,
+        call=lambda service: service.check_sites_balanced(
+            limit=limit, force=force, source=source
+        ),
         mode="balanced",
-        results=results,
-        status_groups={
-            "processed_count": {"ok", "redirect"},
-            "failed_count": {"error", "timeout"},
-            "skipped_count": {"not_found"},
-            "ok_count": {"ok"},
-            "redirect_count": {"redirect"},
-        },
+        status_groups=_SITE_CHECK_BALANCED_COUNTS,
         result_serializer=_serialize_site_check_result,
     )
 
@@ -93,7 +99,7 @@ def check_sites(
     c, asset_ids: str = None, limit: int = 50, mode: str = "balanced", force: bool = False
 ):
     """Check whether link asset URLs are reachable."""
-    parsed_ids = _parse_asset_ids(asset_ids) if asset_ids and str(asset_ids).strip() else None
+    parsed_ids = _parse_optional_asset_ids(asset_ids)
 
     if parsed_ids:
         return _execute_check_link_sites(
@@ -104,6 +110,24 @@ def check_sites(
     if parsed_mode == "balanced":
         return _execute_check_link_sites_balanced(limit=limit, force=force)
     return _execute_check_link_sites(mode=parsed_mode, limit=limit, force=force)
+
+
+# The statuses that the screenshot sync counters count, and the counters of a
+# screenshot sync result in result order.
+_SCREENSHOT_SYNCED = frozenset({"synced"})
+_SCREENSHOT_FAILED = frozenset({"failed"})
+_SCREENSHOT_SKIPPED = frozenset({"skipped_manual", "skipped_disabled", "not_found"})
+
+_SCREENSHOT_COUNTS = {
+    "synced_count": _SCREENSHOT_SYNCED,
+    "failed_count": _SCREENSHOT_FAILED,
+    "skipped_count": _SCREENSHOT_SKIPPED,
+}
+_SCREENSHOT_BALANCED_COUNTS = {
+    "processed_count": _SCREENSHOT_SYNCED,
+    "failed_count": _SCREENSHOT_FAILED,
+    "skipped_count": _SCREENSHOT_SKIPPED,
+}
 
 
 def _execute_sync_link_screenshots(
@@ -120,9 +144,10 @@ def _execute_sync_link_screenshots(
         LinkScreenshotSyncService,
     )
 
-    with get_reusable_sync_session() as session:
-        service = LinkScreenshotSyncService(session=session)
-        results = service.sync_screenshots(
+    return _run_maintenance_job(
+        session_scope=get_reusable_sync_session,
+        service_class=LinkScreenshotSyncService,
+        call=lambda service: service.sync_screenshots(
             mode=mode,
             asset_ids=asset_ids,
             limit=limit,
@@ -130,16 +155,9 @@ def _execute_sync_link_screenshots(
             retry_after_days=retry_after_days,
             max_retries=max_retries,
             source=source,
-        )
-
-    return _build_task_result(
+        ),
         mode=mode,
-        results=results,
-        status_groups={
-            "synced_count": {"synced"},
-            "failed_count": {"failed"},
-            "skipped_count": {"skipped_manual", "skipped_disabled", "not_found"},
-        },
+        status_groups=_SCREENSHOT_COUNTS,
         result_serializer=_serialize_status_message_result,
     )
 
@@ -154,18 +172,14 @@ def _execute_sync_link_screenshots_balanced(
         LinkScreenshotSyncService,
     )
 
-    with get_reusable_sync_session() as session:
-        service = LinkScreenshotSyncService(session=session)
-        results = service.sync_screenshots_balanced(limit=limit, force=force, source=source)
-
-    return _build_task_result(
+    return _run_maintenance_job(
+        session_scope=get_reusable_sync_session,
+        service_class=LinkScreenshotSyncService,
+        call=lambda service: service.sync_screenshots_balanced(
+            limit=limit, force=force, source=source
+        ),
         mode="balanced",
-        results=results,
-        status_groups={
-            "processed_count": {"synced"},
-            "failed_count": {"failed"},
-            "skipped_count": {"skipped_manual", "skipped_disabled", "not_found"},
-        },
+        status_groups=_SCREENSHOT_BALANCED_COUNTS,
         result_serializer=_serialize_status_message_result,
     )
 
@@ -179,7 +193,7 @@ def sync_screenshots(
     c, asset_ids: str = None, limit: int = 50, mode: str = "balanced", force: bool = False
 ):
     """Sync page screenshots for link assets."""
-    parsed_ids = _parse_asset_ids(asset_ids) if asset_ids and str(asset_ids).strip() else None
+    parsed_ids = _parse_optional_asset_ids(asset_ids)
 
     if parsed_ids:
         return _execute_sync_link_screenshots(
