@@ -11,12 +11,12 @@ from invoke import task as invoke_task
 from fast_domain.invoke.execution_parameters import (
     InvalidTaskExecutionParametersError,
 )
-from fast_domain.invoke.manager import MESSAGE_TRUNCATED_MARKER
 from fast_domain.invoke.metadata import TaskMetadata, TaskParameterMetadata
 from fast_domain.invoke.registry import (
     clear_task_registry,
     get_task_registry,
 )
+from fast_domain.invoke.result_sanitization import MESSAGE_TRUNCATED_MARKER
 from fast_domain.invoke.service import (
     SyncTaskConcurrencyLimitError,
     TaskExecutionResult,

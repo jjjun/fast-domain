@@ -33,8 +33,9 @@ from fast_domain.auth.schemas import (
     ManagedUserRead,
     UserCreate,
 )
+from fast_domain.exceptions import is_unique_violation
 
-from ._shared import is_unique_violation, raise_invalid_password, to_managed_user_read
+from ._shared import raise_invalid_password, to_managed_user_read
 
 
 async def _load_capability_target(

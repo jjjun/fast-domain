@@ -152,25 +152,6 @@ class AssetItemRepository(AsyncBaseRepository[AssetItemModel]):
         )
         return matches[0] if matches else None
 
-    async def list_purge_candidate_ids(
-        self,
-        *,
-        deleted_before: datetime,
-        limit: Optional[int] = None,
-    ) -> list[int]:
-        stmt = (
-            select(AssetItemModel.id)
-            .where(
-                AssetItemModel.deleted_at.is_not(None),
-                AssetItemModel.deleted_at <= deleted_before,
-            )
-            .order_by(AssetItemModel.deleted_at.asc())
-        )
-        if limit is not None:
-            stmt = stmt.limit(limit)
-        result = await self.session.execute(stmt)
-        return list(result.scalars().all())
-
     async def list_source_counts(self) -> list[tuple[str, int]]:
         """Return active asset counts grouped by registration source."""
         stmt = (

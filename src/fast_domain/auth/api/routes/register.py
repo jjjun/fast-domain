@@ -21,8 +21,9 @@ from fast_domain.auth.schemas import (
     RateLimitErrorResponse,
     UserCreate,
 )
+from fast_domain.exceptions import is_unique_violation
 
-from ._shared import is_unique_violation, raise_invalid_password, to_managed_user_read
+from ._shared import raise_invalid_password, to_managed_user_read
 
 logger = logging.getLogger(__name__)
 

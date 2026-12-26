@@ -556,11 +556,6 @@ def read_task_log_id(path: Path) -> int | None:
     return int(raw_value)
 
 
-def unlink_temp_file(path: Path) -> None:
-    with suppress(FileNotFoundError):
-        path.unlink()
-
-
 def get_task_ref(task_obj: Task) -> dict[str, str] | None:
     body = getattr(task_obj, "body", None)
     module_name = getattr(body, "__module__", None)

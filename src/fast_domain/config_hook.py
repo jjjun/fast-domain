@@ -33,16 +33,28 @@ def hook_config(config: dataclass) -> dataclass:
     repomを含む全ての設定パスをfast-domain配下に統一します。
 
     結果:
-    - repomのDB: /data/repom/db.*.sqlite3
-    - repomのバックアップ: /data/repom/backups/
-    - fast-domainのアップロード: /data/fast_domain/uploads/
+    - repomのデータ: <root>/data/repom/ (SQLite の DB ファイル、backups/ など)
+    - fast-domainのデータ: <root>/data/fast_domain/ (uploads/ など)
 
-    認証モデルの登録:
-    - fast_domain.auth を無条件で model_locations に追加
-    - これによりrepom側でもUserモデルが認識され、テーブル作成・マイグレーションが可能
+    package_name ごとの設定:
+    - fast_domain: auth / tasks / arq / assets を有効にし、RS256 鍵、auth / AI /
+      ARQ worker module の環境変数、PostgreSQL / Redis の Docker auto-start を設定する
+    - repom: alembic の場所、DB の種類 (test は SQLite、それ以外は PostgreSQL)、
+      DB 名、PostgreSQL / pgAdmin / Redis のコンテナ名とポートを設定する
+
+    そのあと server / assets / egress / Docker auto-start の環境変数を反映し
+    (対象の設定を持つ config だけ)、repom の config には repom の環境変数を反映します。
+
+    モデルの登録 (apply_model_settings):
+    - FastDomainConfig の model_locations は、有効な feature の宣言から解決した結果
+      (get_model_locations()) に置き換える。fast_domain.auth が入るのは
+      config.auth.enable が真のときで、このフックは上でそれを真にしている
+    - get_model_locations() を持たない config (repom の RepomConfig) には
+      fast_domain.auth と fast_domain.invoke を常に追加する。これによりrepom側でも
+      Userモデルが認識され、テーブル作成・マイグレーションが可能
 
     Args:
-        config: FastDomainConfig または MineDbConfig インスタンス
+        config: FastDomainConfig または repom の RepomConfig インスタンス
 
     Returns:
         設定変更後のconfigインスタンス
@@ -85,27 +97,21 @@ def hook_config(config: dataclass) -> dataclass:
             if normalize_exec_env(config.exec_env) == 'test'
             else 'postgres'
         )
-        # config.db_type = 'sqlite'
         config.db_name = "fast_domain"
 
         # PostgreSQL
         config.postgres.container.container_name = "fast_domain_postgres"
         config.postgres.container.host_port = 25434
         config.postgres.port = 25434
-        # config.postgres.user = 'fast_domain'  # 必要に応じて
-        # config.postgres.password = 'your_password'  # 必要に応じて
 
         # pgAdmin
         config.pgadmin.container.enabled = True
         config.pgadmin.container.container_name = "fast_domain_pgadmin"
         config.pgadmin.container.host_port = 25052
-        # config.pgadmin.email = 'admin@fast-domain.local'
-        # config.pgadmin.password = 'secure_password'
 
         # Redis
         config.redis.container.container_name = "fast_domain_redis"
         config.redis.port = 26381
-        # config.redis.password = 'your_redis_password'  # 必要に応じて
 
     apply_server_env_overrides(config)
     apply_asset_env_overrides(config)

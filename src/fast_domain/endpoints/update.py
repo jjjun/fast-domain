@@ -173,7 +173,6 @@ def update_endpoint(
             return await _run_write_operation_async(
                 session,
                 operation,
-                refresh_model=True,
                 integrity_error_handler=integrity_error_handler,
             )
 
@@ -196,7 +195,6 @@ def update_endpoint(
             return _run_write_operation_sync(
                 session,
                 operation,
-                refresh_model=True,
                 integrity_error_handler=integrity_error_handler,
             )
 

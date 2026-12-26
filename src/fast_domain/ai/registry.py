@@ -6,7 +6,8 @@ listed in ``config.ai.tool_packages`` at setup time, which triggers
 registration. Resources (for example the HTML view of an MCP App that a tool
 names in its ``meta``) register the same way, from the same packages. The
 registry is independent of the underlying MCP library: only the server bridge
-(``server.py``) and the stdio transport (``stdio.py``) depend on ``mcp``.
+(``server.py``), the toolset entries (``entry.py``) and the stdio transport
+(``stdio.py``) import ``mcp`` at module level.
 """
 
 from __future__ import annotations

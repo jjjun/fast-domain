@@ -852,6 +852,60 @@ async def test_update_uses_request_session(crud_mode, mock_model):
     crud_mode.assert_called_once(session.commit)
 
 
+@pytest.mark.parametrize("hook", ("no_hook", "hook_returns_none", "hook_keeps_model"))
+async def test_update_does_not_refresh_request_session(crud_mode, mock_model, hook):
+    """The result has lost ``_model`` before the commit, so nothing is refreshed."""
+    crud_mode.repository.get_by.return_value = mock_model
+    session = crud_mode.session_factory()
+
+    if hook == "no_hook":
+
+        @update_endpoint(crud_mode.repository_class)
+        @crud_mode.endpoint
+        def endpoint(task_id: int, payload: TaskUpdate, session=None):
+            pass
+
+    elif hook == "hook_returns_none":
+
+        @update_endpoint(crud_mode.repository_class)
+        @crud_mode.endpoint
+        def endpoint(
+            task_id: int,
+            payload: TaskUpdate,
+            session=None,
+            _updated_result: dict = None,
+        ):
+            assert _updated_result["_model"] is mock_model
+
+    else:
+
+        @update_endpoint(crud_mode.repository_class)
+        @crud_mode.endpoint
+        def endpoint(
+            task_id: int,
+            payload: TaskUpdate,
+            session=None,
+            _updated_result: dict = None,
+        ):
+            return {
+                "item": _updated_result["item"],
+                "_model": _updated_result["_model"],
+            }
+
+    with patch("fast_domain.endpoints.update.update_model_fields"):
+        result = await crud_mode.invoke(
+            endpoint,
+            task_id=1,
+            payload=TaskUpdate(title="Updated"),
+            session=session,
+        )
+
+    assert result["item"]["id"] == 1
+    assert "_model" not in result
+    crud_mode.assert_called_once(session.commit)
+    session.refresh.assert_not_called()
+
+
 async def test_delete_returns_deleted_item(crud_mode, mock_model):
     repository = crud_mode.repository
     repository.get_by.return_value = mock_model

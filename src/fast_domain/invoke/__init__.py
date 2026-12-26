@@ -7,9 +7,9 @@ Usage:
     # カスタム @task デコレータ（TaskLog保存制御付き）
     from fast_domain.invoke import task
 
-    @task(log=False)
+    @task(track=False)
     def info(c):
-        '''DB接続なし'''
+        '''CLI 実行では TaskLog を記録しない（既定）'''
         pass
 
     # その他のコンポーネント
@@ -18,7 +18,7 @@ Usage:
     from fast_domain.invoke.loader import load_tasks_from_config
     from fast_domain.invoke.config import TaskConfig
     from fast_domain.invoke.repository import TaskLogRepository
-    from fast_domain.invoke.schemas import TaskLogSchema
+    from fast_domain.invoke.schemas import TaskLogResponse
 """
 
 # カスタム task デコレータをエクスポート

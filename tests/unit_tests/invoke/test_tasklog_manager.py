@@ -21,12 +21,14 @@ from fast_domain.config import config
 from fast_domain.invoke.manager import (
     CANCEL_DELIVERY_LAG_OPTION_KEY,
     DEFAULT_MAX_STORED_MESSAGE_CHARS,
-    MESSAGE_TRUNCATED_MARKER,
     TaskAlreadyRunningError,
     TaskLogManager,
 )
 from fast_domain.invoke.models import TaskLog, TaskStatus
-from fast_domain.invoke.result_sanitization import sanitize_task_message
+from fast_domain.invoke.result_sanitization import (
+    MESSAGE_TRUNCATED_MARKER,
+    sanitize_task_message,
+)
 from fast_domain.invoke.subprocess_runner import mark_task_log_cancelled
 from fast_domain.invoke.tracking import execute_with_task_log
 from fast_domain.redaction import MAX_STORED_TRACEBACK_CHARS

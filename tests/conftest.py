@@ -330,7 +330,7 @@ def use_cheap_password_helper(production_password_helper):
 #   ```python
 #   def get_repom_config():
 #       config = RepomConfig()
-#       config.use_in_memory_db_for_tests = False
+#       config.sqlite.use_in_memory_for_tests = False
 #       return config
 #   ```
 #

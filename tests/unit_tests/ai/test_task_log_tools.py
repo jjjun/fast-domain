@@ -68,12 +68,6 @@ def _seed_logs() -> dict[str, int]:
     return ids
 
 
-def _to_dict(log_id: int) -> dict:
-    with get_reusable_sync_transaction() as session:
-        repo = TaskLogRepository(session=session)
-        return repo.get_by_id(log_id).to_dict()
-
-
 def test_list_task_logs_returns_safe_structured_shape(clean_task_logs):
     ids = _seed_logs()
 

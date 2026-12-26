@@ -39,9 +39,6 @@ class BookModel(BaseModelAuto):
     author_id: Mapped[int] = mapped_column(Integer, ForeignKey('authors.id'), nullable=False)
     price: Mapped[int] = mapped_column(Integer, nullable=False)
 
-    # リレーションシップ（テストでは使用しない場合もある）
-    # author = relationship('AuthorModel', backref='books')
-
     @BaseModelAuto.response_field(
         author=Dict[str, Any],  # 著者情報を辞書として含める
         tags=List[str],         # タグのリスト

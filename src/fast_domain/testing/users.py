@@ -4,7 +4,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Callable, Generator, Optional
+from typing import Any, Optional
 
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
@@ -15,12 +15,6 @@ except ImportError as exc:  # pragma: no cover
     raise ImportError(
         "sqlalchemy[asyncio] is required for authenticated testing"
     ) from exc
-
-
-SessionDependency = Callable[[], Generator[Session, None, None]]
-AsyncSessionDependency = Callable[[], Generator[AsyncSession, None, None]]
-GenericDependency = Callable[..., Any]
-
 
 
 def create_test_user_with_role(

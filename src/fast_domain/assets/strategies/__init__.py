@@ -28,10 +28,6 @@ class StrategyFactory:
         return cls._build_default_strategy(asset_type)
 
     @classmethod
-    def register_strategy(cls, asset_type: str, strategy: AssetTypeStrategy) -> None:
-        cls._strategies[asset_type] = strategy
-
-    @classmethod
     def _build_default_strategy(cls, asset_type: str) -> AssetTypeStrategy:
         if asset_type in {"audio", "video", "image", "link"}:
             return cls._instantiate_strategy(asset_type)

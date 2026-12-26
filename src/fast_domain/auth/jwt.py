@@ -14,7 +14,6 @@ from fastapi_users.authentication import JWTStrategy
 from fastapi_users.manager import BaseUserManager
 from jwt.algorithms import RSAAlgorithm
 
-DEFAULT_TOKEN_AUDIENCE = ["fastapi-users:auth"]
 ASYMMETRIC_JWT_ALGORITHMS = {"RS256", "RS384", "RS512"}
 
 # Fields RFC 7517/7518 reserve for RSA *private* key material. A JWK built from

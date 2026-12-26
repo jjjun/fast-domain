@@ -4,23 +4,9 @@
 
 from __future__ import annotations
 
-from typing import Any, Callable, Generator
+from typing import Any
 
 from fastapi.testclient import TestClient
-from sqlalchemy.orm import Session
-
-try:
-    from sqlalchemy.ext.asyncio import AsyncSession
-except ImportError as exc:  # pragma: no cover
-    raise ImportError(
-        "sqlalchemy[asyncio] is required for authenticated testing"
-    ) from exc
-
-
-SessionDependency = Callable[[], Generator[Session, None, None]]
-AsyncSessionDependency = Callable[[], Generator[AsyncSession, None, None]]
-GenericDependency = Callable[..., Any]
-
 
 
 def get_auth_headers(token: str) -> dict[str, str]:

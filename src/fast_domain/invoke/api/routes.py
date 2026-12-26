@@ -99,18 +99,12 @@ def create_task_router() -> APIRouter:
             description="Maximum recent logs to scan per task.",
         ),
     ):
-        try:
-            return get_task_health_payload(
-                task_name=task_name,
-                only_anomalies=only_anomalies,
-                window_hours=window_hours,
-                window_count=window_count,
-            )
-        except TaskRegistryNotReadyError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail=str(exc),
-            )
+        return get_task_health_payload(
+            task_name=task_name,
+            only_anomalies=only_anomalies,
+            window_hours=window_hours,
+            window_count=window_count,
+        )
 
     @router.post(
         "/tasks/{task_name}/run",

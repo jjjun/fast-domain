@@ -17,12 +17,11 @@ from .base import (
 __all__ = ["list_endpoint"]
 
 
-def _apply_default_order_by_sync(
-    repository_class: type,
+def _apply_default_order_by(
     default_order_by: str | None,
     order_params: Dict[str, Any],
 ) -> None:
-    """Apply default order_by when missing (sync).
+    """Apply default order_by when missing.
 
     Note: Passes the order_by string directly to repom.
     repom will parse it via parse_order_by() internally.
@@ -66,9 +65,7 @@ def list_endpoint(
                 raise TypeError("list_endpoint requires a non-None 'order_params' value.")
 
             if default_order_by and not order_params.get("order_by"):
-                _apply_default_order_by_sync(
-                    repository_class, default_order_by, order_params
-                )
+                _apply_default_order_by(default_order_by, order_params)
 
             return pagination, order_params, filter_params, session, runtime_include_count
 

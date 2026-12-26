@@ -1,9 +1,8 @@
 import hashlib
 from collections.abc import Iterable
-from typing import BinaryIO, Optional
+from typing import Optional
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from fastapi import UploadFile
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
@@ -14,21 +13,6 @@ from fast_domain.files.service import StagedUpload
 
 class AssetIdentityService:
     """Build and validate asset identities for create/update/migration flows."""
-
-    @classmethod
-    async def build_file_identity_from_upload(
-        cls,
-        file: UploadFile,
-    ) -> tuple[str, str]:
-        if not file:
-            raise ValidationError("file is required for file asset identity")
-
-        hasher = hashlib.sha256()
-        await file.seek(0)
-        while chunk := await file.read(1024 * 1024):
-            hasher.update(chunk)
-        await file.seek(0)
-        return "content_hash", hasher.hexdigest()
 
     @staticmethod
     def build_file_identity_from_staged_upload(staged: StagedUpload) -> tuple[str, str]:
@@ -190,8 +174,3 @@ class AssetIdentityService:
         ]
         query = urlencode(query_items)
         return urlunsplit((scheme, netloc, path, query, ""))
-
-    @staticmethod
-    def _update_hasher_from_stream(hasher: "hashlib._Hash", handle: BinaryIO) -> None:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            hasher.update(chunk)

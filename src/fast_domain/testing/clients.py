@@ -4,7 +4,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Callable, Generator, Optional
+from typing import Callable, Generator, Optional
 
 import pytest
 from fastapi import FastAPI
@@ -18,17 +18,8 @@ except ImportError as exc:  # pragma: no cover - repom is required at runtime
         "repom is required to use fast_domain.testing utilities"
     ) from exc
 
-try:
-    from sqlalchemy.ext.asyncio import AsyncSession
-except ImportError as exc:  # pragma: no cover
-    raise ImportError(
-        "sqlalchemy[asyncio] is required for authenticated testing"
-    ) from exc
-
 
 SessionDependency = Callable[[], Generator[Session, None, None]]
-AsyncSessionDependency = Callable[[], Generator[AsyncSession, None, None]]
-GenericDependency = Callable[..., Any]
 
 
 def create_test_client(

@@ -745,16 +745,23 @@ def test_list_task_health_returns_rollups(client):
     )
 
 
-def test_list_task_health_returns_503_when_registry_not_ready(client):
-    with patch(
-        "fast_domain.invoke.api.routes.get_task_health_payload"
-    ) as mock_health:
-        mock_health.side_effect = TaskRegistryNotReadyError(
-            "Task registry has not been built yet"
-        )
+def test_list_task_health_builds_registry_when_not_ready(client):
+    with (
+        patch(
+            "fast_domain.invoke.health.get_task_registry",
+            side_effect=TaskRegistryNotReadyError(
+                "Task registry has not been built yet"
+            ),
+        ),
+        patch("fast_domain.invoke.health.refresh_task_registry") as mock_refresh,
+    ):
+        mock_refresh.return_value.health_metadata_payload = []
+        mock_refresh.return_value.tasks_by_name = {}
         response = client.get("/tasks/health")
 
-    assert response.status_code == 503
+    assert response.status_code == 200
+    assert response.json()["items"] == []
+    mock_refresh.assert_called_once_with()
 
 
 def test_list_task_logs_has_error_field(client, sample_task_logs):

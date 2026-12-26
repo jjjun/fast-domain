@@ -417,11 +417,6 @@ def configure_auth() -> FastAPIUsers[User, int]:
     return _fastapi_users
 
 
-def get_fastapi_users() -> FastAPIUsers[User, int]:
-    """Return the configured FastAPI Users instance."""
-    return _fastapi_users or configure_auth()
-
-
 def get_auth_mount(tenant: str | None = None) -> AuthMount:
     """Return the runtime bindings for a configured auth mount.
 

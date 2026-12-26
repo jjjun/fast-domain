@@ -28,11 +28,9 @@ from fast_domain.invoke.remote_resources import (
 from fast_domain.invoke.repository import TaskLogRepository
 from fast_domain.invoke.result_sanitization import (
     DEFAULT_MAX_STORED_MESSAGE_CHARS,
-    MESSAGE_TRUNCATED_MARKER,  # noqa: F401
     normalize_max_stored_message_chars,
     sanitize_task_message,
     sanitize_task_result,
-    truncate_task_message,  # noqa: F401
 )
 from fast_domain.invoke.stale_detection import (
     ACTIVE_ARQ_JOB_STATUSES,

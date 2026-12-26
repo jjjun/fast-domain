@@ -44,12 +44,6 @@ class StreamAuthUser:
         return role_satisfies(self.role, required_role)
 
 
-def extract_stream_auth_token(request: Request, mount: ResolvedAuthMount) -> str | None:
-    """Extract a bearer or cookie token for ``mount``, honoring configured transports."""
-    tokens = extract_stream_auth_tokens(request, mount)
-    return tokens[0] if tokens else None
-
-
 def extract_stream_auth_tokens(request: Request, mount: ResolvedAuthMount) -> tuple[str, ...]:
     """Return configured auth tokens in bearer-then-cookie order."""
     from fast_domain.auth._config import load_auth_runtime

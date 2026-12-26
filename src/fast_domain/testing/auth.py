@@ -6,13 +6,12 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from typing import TYPE_CHECKING, Any, Callable, Generator, Optional
+from typing import TYPE_CHECKING, Any, Callable, Optional
 
 import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy.orm import Session
 
 try:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -25,8 +24,6 @@ if TYPE_CHECKING:
     from fast_domain.auth.config import GoogleSignupProfile, TenantMount
 
 
-SessionDependency = Callable[[], Generator[Session, None, None]]
-AsyncSessionDependency = Callable[[], Generator[AsyncSession, None, None]]
 GenericDependency = Callable[..., Any]
 
 

@@ -2,7 +2,7 @@ from dataclasses import dataclass
 
 
 def apply_model_settings(config: dataclass) -> None:
-    """Apply model-related settings (shared between FastDomainConfig and MineDbConfig)."""
+    """Apply model-related settings (shared between FastDomainConfig and RepomConfig of repom)."""
     # FastDomainConfig は feature 宣言ベースで解決し、
     # その他の config は従来の最小互換（auth/invoke/assets）を維持する。
     if hasattr(config, "model_locations"):
