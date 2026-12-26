@@ -179,13 +179,13 @@ pre-commit install
 
 ```bash
 uv lock --check
-uv run ruff check src tests --no-cache
+uv run ruff check src tests tasks.py benchmarks --no-cache
 uv run pytest
 issuekit check-encoding
 ```
 
 作業を完了とする前に、上の 4 つのコマンドを実行します。
-`uv lock --check`、`uv run ruff check src tests --no-cache`、`uv run pytest` は、CI の Test job が実行するコマンドと同じです。
+`uv lock --check`、`uv run ruff check src tests tasks.py benchmarks --no-cache`、`uv run pytest` は、CI の Test job が実行するコマンドと同じです。
 `issuekit check-encoding` は、git が追跡しているファイルの BOM、CRLF、文字化けを検査します。
 次の「runtime E2E」の条件に当てはまるときは、runtime E2E も実行します。
 

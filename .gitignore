@@ -21,7 +21,6 @@ dist/
 
 # Maven
 target/
-dist/
 
 # JetBrains IDE
 .idea/
@@ -93,3 +92,9 @@ issuekit.local.toml
 
 # claude-security plugin scan reports; findings are recorded only in issuekit
 CLAUDE-SECURITY-*/
+
+# git worktrees that Claude Code creates
+.claude/worktrees/
+
+# repom's default master data directory (master_data_path)
+data_master/

@@ -5,33 +5,26 @@ CRUD エンドポイント、認証、Invoke タスク、Arq、assets、runtime 
 
 ## まず読む資料
 
-詳細な guide は [docs/guides/README.md](docs/guides/README.md) に集約しています。  
-作業内容ごとの入口は次を参照してください。
+guide の入口は [docs/guides/README.md](docs/guides/README.md) です。
+作業の内容ごとに読む guide は、この入口から探してください。
 
-- 全体の入口: `docs/guides/README.md`
-- テストを書く: `docs/guides/testing/README.md`
-- 設定や `CONFIG_HOOK` を触る: `docs/guides/config_hook.md`
-- 新機能を追加する: `docs/guides/feature/feature_declaration_guide.md`
-- デコレータを使う: `docs/guides/decorators/README.md`
-- assets を触る: `docs/guides/assets/README.md`
-- auth を触る: `docs/guides/auth/README.md`
-- invoke を触る: `docs/guides/invoke/README.md`
-- runtime info / files を触る: `docs/guides/info/README.md`, `docs/guides/files/README.md`
-- AI (MCP) を触る: `docs/guides/ai/README.md`
-- 他 project / package への修正提案を書く: `issuekit protocol` の
-  cross-project proposal 手順
+AI エージェントは、作業を始める前に [AGENTS.md](AGENTS.md) を読んでください。
+作業ルールと、作業の内容ごとに最初に確認する資料は、`AGENTS.md` にあります。
 
 ## セットアップ
 
-開発・テスト用のセットアップ（CI と同じ構成）:
+clone や worktree を作った直後に、次のコマンドを上から順に実行します。
 
 ```bash
+git submodule update --init --recursive
+[ -f .env ] || cp .env.example .env
 uv sync --all-extras --dev
+pre-commit install
 ```
 
-素の `uv sync` や `uv sync --extra <name>` は、指定しなかった extra
-（auth, assets, sqlite など）をすべてアンインストールするため、テストが import
-エラーで失敗します。extra ごとのインストール手順は下流プロジェクト向けの
+それぞれのコマンドが必要な理由と注意は、[AGENTS.md](AGENTS.md#clone-や-worktree-を作った直後に実行するコマンド) の
+「clone や worktree を作った直後に実行するコマンド」にあります。
+下流プロジェクトが extra を選んでインストールする手順は、
 [docs/guides/installation.md](docs/guides/installation.md) にあります。
 
 ## 起動
@@ -89,6 +82,7 @@ uv run pytest --cov=src/fast_domain --cov-report=term-missing --cov-report=html
 - Files
 - Runtime info
 - AI (MCP)
+- Error log
 
 ## 診断コマンド
 
@@ -103,11 +97,3 @@ Invoke 経由:
 ```bash
 uv run invoke fast-domain.info
 ```
-
-## 開発メモ
-
-- config 関連の判断は `docs/guides/config_hook.md` を基準にしてください
-- feature の追加や自動登録の判断は `docs/guides/feature/feature_declaration_guide.md` を基準にしてください
-- テスト戦略は `docs/guides/testing/README.md` を基準にしてください
-- 他 repo や downstream project への提案は、`issuekit protocol` を確認して
-  `issuekit propose --to <project>` で対象プロジェクトの API 受信箱へ送ってください

@@ -288,7 +288,7 @@ suite, as the CI `Test` job does:
 
 ```bash
 uv lock --check
-uv run ruff check src tests --no-cache
+uv run ruff check src tests tasks.py benchmarks --no-cache
 uv run pytest
 ```
 
