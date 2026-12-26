@@ -1,8 +1,10 @@
+import functools
 import ipaddress
 import os
 import socket
 from copy import deepcopy
 from typing import Any, Optional
+from unittest.mock import NonCallableMock
 
 import pytest
 import pytest_asyncio
@@ -91,6 +93,131 @@ def block_external_network(request, monkeypatch):
     monkeypatch.setattr(socket.socket, "connect", guarded_connect)
     monkeypatch.setattr(socket.socket, "connect_ex", guarded_connect_ex)
     yield
+
+
+# A mock that stands in for fast_domain.config.config answers every attribute
+# with another mock. get_fast_domain_logger hands those to the basekit logger
+# factory, and os.fspath() of a mock is "<mock type name>/<mock name>/<id>", so
+# the factory opens MagicMock/config.log_file_path/<id>_<date>.log in the
+# working directory and writes SQLAlchemy echo to it for the rest of the run.
+# Two checks keep such files out: fail_on_mock_logger_settings stops a mock at
+# the logger factory, and fail_on_new_mock_path_files reports a file that any
+# other code creates from a mock path.
+
+# Keyword of the logger factory -> config attribute that get_fast_domain_logger
+# reads for it.
+_LOGGER_SETTINGS = {
+    "log_file_path": "log_file_path",
+    "level": "log_level",
+    "sqlalchemy_echo": "enable_sqlalchemy_echo",
+    "sqlalchemy_echo_level": "sqlalchemy_echo_level",
+}
+
+
+@pytest.fixture(scope="session", autouse=True)
+def fail_on_mock_logger_settings():
+    """Fail a test that hands a mock to the fast_domain logger factory.
+
+    ``get_fast_domain_logger`` is the only caller of the basekit logger
+    factory (``fast_domain.get_logger``) and passes the config's logger
+    settings to it. This wraps that one name for the session. A call with
+    real settings goes to the factory unchanged, also when a module creates
+    its logger at import time. A call with a mock setting fails the running
+    test before the factory is called. That does not depend on test order,
+    while the file the factory would open does: it opens none when an earlier
+    test left a handler on the SQLAlchemy logger.
+
+    Give a stand-in config real logger settings with
+    ``tests.support.config.set_logger_settings``.
+
+    The failure is raised where the logger is created. Code under test that
+    catches ``BaseException`` there (the invoke task tracking does) hides it;
+    no file is created in that case either, because the factory is not
+    called.
+    """
+    import fast_domain
+
+    get_logger = fast_domain.get_logger
+
+    @functools.wraps(get_logger)
+    def checked_get_logger(*args, **settings):
+        mocked = [
+            f"config.{attribute}"
+            for keyword, attribute in _LOGGER_SETTINGS.items()
+            if isinstance(settings.get(keyword), NonCallableMock)
+        ]
+        if mocked:
+            pytest.fail(
+                f"get_fast_domain_logger got a mock for {', '.join(mocked)}. "
+                "A mock stands in for fast_domain.config.config: call "
+                "tests.support.config.set_logger_settings() on it."
+            )
+        return get_logger(*args, **settings)
+
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setattr(fast_domain, "get_logger", checked_get_logger)
+        yield
+
+
+# The mock types that os.fspath() accepts. A path made from one starts with
+# the name of its type.
+_MOCK_PATH_DIR_NAMES = ("MagicMock", "NonCallableMagicMock", "AsyncMock")
+
+
+def _files_under_mock_named_dirs(root):
+    found = set()
+    for name in _MOCK_PATH_DIR_NAMES:
+        # os.walk() yields nothing for a directory that does not exist.
+        for directory, _, file_names in os.walk(os.path.join(root, name)):
+            found.update(os.path.join(directory, file_name) for file_name in file_names)
+    return found
+
+
+@pytest.fixture(scope="session")
+def _known_mock_path_files(request):
+    """Files under a mock-named directory that are old or already reported.
+
+    The directories can hold files from earlier runs, so the check below
+    compares against this set and does not require them to be absent.
+    """
+    return _files_under_mock_named_dirs(request.config.invocation_params.dir)
+
+
+@pytest.fixture(autouse=True)
+def fail_on_new_mock_path_files(request, _known_mock_path_files):
+    """Fail a test that leaves a new file under ``MagicMock/`` in the working directory.
+
+    ``fail_on_mock_logger_settings`` keeps mocks away from the logger factory.
+    This check covers the rest: any other code that opens a path it got from a
+    mock. It sees only what reaches the disk, so it reports a leak after the
+    file exists.
+
+    The check runs after every test, in every pytest-xdist worker, and each
+    process reports a file once. Only files that appear during the run count,
+    so a run that creates none cannot fail here, whatever the number of
+    workers.
+    """
+    yield
+    new_files = (
+        _files_under_mock_named_dirs(request.config.invocation_params.dir)
+        - _known_mock_path_files
+    )
+    if not new_files:
+        return
+    _known_mock_path_files.update(new_files)
+    listing = "\n".join(f"  {path}" for path in sorted(new_files))
+    pytest.fail(
+        "New files under a mock-named directory in the working directory:\n"
+        f"{listing}\n"
+        "A mock was used as a path: os.fspath() of a MagicMock is "
+        "'MagicMock/<mock name>/<id>', so the directory names the mocked "
+        "attribute. Give the mock a real value for it.\n"
+        "The files appeared after the previous test of this process ended: "
+        "this test, one of its fixtures or the teardown of a wider-scoped "
+        "fixture created them, or, under pytest-xdist, a test that ran at "
+        "the same time in another worker.",
+        pytrace=False,
+    )
 
 
 @pytest.fixture(autouse=True)

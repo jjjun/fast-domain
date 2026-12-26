@@ -3,8 +3,13 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from tests.support.config import set_logger_settings
+
 
 def _configure_disabled_lifecycle_features(mock_config):
+    # load_lifecycle_hooks() logs each hook it registers, so the mock needs
+    # real logger settings.
+    set_logger_settings(mock_config)
     mock_config.lifecycle_hooks = []
     mock_config.arq.enable = False
     mock_config.tasks.enable = False

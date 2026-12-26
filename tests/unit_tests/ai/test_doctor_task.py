@@ -11,12 +11,15 @@ import pytest
 pytest.importorskip("mcp")
 
 from tests.fixtures.ai_doctor import BASE_URL
+from tests.support.config import set_logger_settings
 
 # --- the invoke task ----------------------------------------------------------------
 
 
 def _patch_doctor(monkeypatch, diagnostics, captured=None):
-    config = SimpleNamespace()
+    # Patching fast_domain.ai.ops below can be the first import of modules that
+    # create their logger at import time, so the stand-in needs logger settings.
+    config = set_logger_settings(SimpleNamespace())
     monkeypatch.setattr("fast_domain.config.config", config)
 
     def fake_run(received_config, **kwargs):
