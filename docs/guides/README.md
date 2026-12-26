@@ -101,7 +101,11 @@ fast-domain が利用する共通処理は basekit 側を基準にします。
 - [Arq Integration](./arq/arq_integration.md)
 - [Arq Registry / `arq_defs`](./arq/arq_registry_and_defs.md)
 - [Redis Docker](./arq/redis_docker.md)
+
+### PostgreSQL / pgAdmin / Redis の Docker を触るとき
+
 - [PostgreSQL / pgAdmin Docker](./postgres_docker.md)
+- [Redis Docker](./arq/redis_docker.md)
 
 ### runtime info / files を触るとき
 
@@ -132,13 +136,22 @@ fast-domain が利用する共通処理は basekit 側を基準にします。
 
 ## 主な feature
 
-- `auth`
-- `tasks` / `invoke`
-- `arq`
-- `assets`
-- `info`
-- `files`
-- `ai`
+feature declaration（`src/fast_domain/feature_registry.py` の `DEFAULT_FEATURE_DECLARATIONS`）を
+持つ feature は、次の 7 つです。それぞれ `config.<名前>.enable` が真のときに、その feature が宣言する
+router package、task package、Arq definition package、model の場所が解決結果に加わります。
+宣言の内容は [Feature Declaration Guide](./feature/feature_declaration_guide.md) にあります。
+
+- `auth`（[Auth Guide](./auth/README.md)）
+- `tasks`（invoke の API と task、TaskLog の model。[Invoke Guide](./invoke/README.md)）
+- `arq`（[Arq Guide](./arq/README.md)）
+- `assets`（[Assets Guide](./assets/README.md)）
+- `info`（[Runtime Info Guide](./info/README.md)）
+- `ai`（[AI (MCP) Guide](./ai/README.md)）
+- `errorlog`（[Error Log Guide](./errorlog.md)）
+
+`files` は feature declaration を持たず、有効と無効を切り替える設定もありません。
+`config.auth.enable` が真のとき、`create_app()` が files の router を直接登録します
+（[Files Guide](./files/README.md)）。
 
 ## あわせて読む repom docs
 
@@ -155,4 +168,4 @@ build_order_by_query_depends）は repom にはなく、[repom bridge layer Guid
 
 - 実装事実を確認するときは、関連 guide を優先してください。
 - 設定値は `config.py` の生値だけでなく、`config_hook` と feature declaration の解決結果まで含めて確認してください。
-- 文字化けした文書を見つけた場合は、そのまま追記せず UTF-8 の日本語文書として修復してください。
+- 文字化けした文書を見つけた場合は、壊れた文字列を残したまま追記せず、元の言語で、UTF-8 の文書として作り直してください。

@@ -32,5 +32,3 @@ feature-based auto-registration の仕様を確認するときは、まずこの
 - `basekit.discovery`
 
 `submod/repom` の config hook guide は repom 側の固有実装を確認する補助資料です。fast-domain の config hook / discovery 判断では、fast-domain guide と basekit 実装を基準にします。
-
-Last updated: 2026-05-19

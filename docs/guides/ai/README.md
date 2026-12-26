@@ -36,7 +36,7 @@ class AiConfig:
 | フィールド | 意味 |
 |---|---|
 | `enable` | HTTP mount の有効/無効。`config.ai.enable == True` で mount される。**stdio entrypoint は gate しない** |
-| `router_path` | Feature Declaration の動的 router 解決先（`fast_domain.ai.api`） |
+| `router_path` | `enable` が真のときに `config.get_router_paths()` に加わる package 名（既定 `fast_domain.ai.api`）。ai package は router を定義しないので、この設定は現在、MCP の mount に影響しない。値を変えても、mount は移動も無効化もされない（mount の場所は `mount_path`、有効と無効は `enable` で決まる）。ただし、この値の package は router discovery が import するので、import できない package や `config.allowed_package_prefixes` の範囲外の package を指定すると、discovery の失敗になる（`config.discovery_strict` が偽なら ERROR ログを出してその package を読み飛ばし、真なら `DiscoveryStrictError` で起動が失敗する） |
 | `mount_path` | MCP ASGI アプリ（streamable HTTP）の mount パス（既定 `/mcp`） |
 | `tool_packages` | 下流リポジトリが追加するツールパッケージ（import 副作用で登録） |
 | `expose_builtin_task_log_tools` | 組み込みのタスクログツールを登録するか |
@@ -49,9 +49,17 @@ class AiConfig:
 | `tool_result_text` | dict の結果の JSON text の書き方。既定の `"indented"` は今までどおり（`indent=2`、非 ASCII は `\uXXXX`）。`"compact"` は空白なし・文字はそのまま。`structuredContent` は変わらない。[結果の text の書き方](#結果の-text-の書き方) 参照 |
 | `server_factory` | 既定の mount と stdio の server を組み立てる関数（`"package.module:function"`。引数なし）。既定の `None` では、`@mcp_tool` で登録した tool を出す。[まとまりと窓口の組み立て](#まとまりtoolsetと窓口の組み立て) 参照 |
 
-`config.ai.enable = True` のとき、`config.get_router_paths()` に
-`fast_domain.ai.api` が含まれ、アプリ起動時の lifecycle hook
-（`ai_lifespan`）が次を行います。
+`config.ai.enable = True` のとき、`load_lifecycle_hooks()`（`src/fast_domain/__init__.py`）が
+`fast_domain.ai.api` の `ai_lifespan` を lifecycle hook として登録します。MCP の mount を行うのは、
+router discovery ではなく、この `ai_lifespan` です。`config.get_router_paths()` には
+`config.ai.router_path` の値（既定 `fast_domain.ai.api`）も加わりますが、ai package は router を
+定義しないので、そこから登録される router はありません。`config.ai.router_path` を変えても、
+mount は移動も無効化もされません。ただし、この値の package は router discovery が import します。
+import できない package や `config.allowed_package_prefixes` の範囲外の package を指定すると、
+discovery の失敗になります。`config.discovery_strict` が偽なら ERROR ログを出してその package を
+読み飛ばし、真なら `DiscoveryStrictError` で起動が失敗します。
+
+アプリの起動時に、`ai_lifespan` は次を行います。
 
 1. `config.validate_http_security()` を呼び、auth が使えない構成なら起動を失敗させる。
    続けて `config.ai.instructions`、`config.ai.tool_result_text`、`config.ai.tool_image_max_bytes`、`config.ai.server_factory` の形、`config.ai.external_auth`（設定されていれば）と `config.ai.mounts`（空でなければ
@@ -149,10 +157,17 @@ fast_domain/ai/
 
 ## ツールは presentation adapter
 
-MCP ツールは薄い presentation adapter です。リポジトリへ直接アクセスせず、
-既存の invoke リポジトリ層（`TaskLogRepository` + `TaskLogFilterParams`）に委譲し、
-既存の `TaskLog.to_dict()` シリアライズをそのまま返します。これにより
-フィルタ・シリアライズのロジックを REST と MCP で重複させません。
+MCP ツールは薄い presentation adapter です。絞り込みは既存の invoke リポジトリ層
+（`TaskLogRepository` + `TaskLogFilterParams`）に委譲するので、フィルタのロジックを
+REST と MCP で重複させません。
+
+返す形は REST と同じではありません。REST のタスクログ endpoint は `message` と
+`option_json` を含む `TaskLog.to_dict()` の内容を返しますが、タスクログを返すツール
+（`list_task_logs` と `get_task_log`）は、`fast_domain.invoke.views` の
+`safe_task_log_view(log)` が作る agent-safe な view を返します。この view は `message` と
+`option_json` を含まず、代わりに `message_profile`、`option_json_profile`、
+`traceback_profile`、`traceback_frames` を持ちます（[Safe log investigation](#safe-log-investigation)
+参照）。
 
 ### 組み込みの読み取り専用タスクログツール
 
@@ -824,7 +839,8 @@ fast-domain の checkout で開発・テストする場合は、素の `uv sync`
 ## テスト
 
 - Unit: レジストリの冪等性、`@mcp_tool` が期待どおりの `ToolDefinition` を返すこと、
-  組み込みツールが REST と同じシリアライズ形を返すこと（`TaskLog.to_dict()` とのパリティ）。
+  組み込みのタスクログツールが `safe_task_log_view` の agent-safe な view を返すこと
+  （`message` と `option_json` を含まない。返すキーの集合は `test_task_log_tools.py` が固定する）。
   transport 非依存のサーバコアは、サブプロセスを立てずに in-memory MCP ストリームで
   検証する。`tests/unit_tests/ai/`
 - Integration: `config.ai.enable=True` で `mount_path` に mount されること、
@@ -1187,16 +1203,26 @@ Rules:
   PyJWT checks the signature before the claims, and the verifier re-reads `aud`
   with the same checks and only the audience check off, so a forged token with an
   odd `aud` logs `signature` and no `aud`.
-- Values taken from a verified token are logged with `repr`, cut to 200
+- A line for a rejected token writes the token's `aud` or `sub`, and the
+  configured `resource` of the `audience` line, with `repr`, cut to 200
   characters; a newline in a value is escaped and cannot forge a log line.
+- The line for an accepted token writes the configured `issuer` and the token's
+  `sub` without `repr` or truncation. By then the token is fully verified and
+  its `sub` has matched an entry of `allowed_subjects`, so both values are
+  strings that the configuration of the mount contains.
 - Never logged: the token, any claim of an unverified token (the unverified
   `iss` is not printed either), a raw claim set, and PyJWT exception text.
 - The lines of an extra mount (`config.ai.mounts`) end with ` mount=<name>`, for
-  example `MCP external token accepted: iss=... sub=... mount=takamine`. The two
-  `MCP bearer token rejected` lines say "this mount" instead of
-  `config.ai.external_auth.issuer`, and a mount with `accept_admin_tokens=False`
-  says that it accepts external tokens only. The lines of the default mount keep
-  their text.
+  example `MCP external token accepted: iss=... sub=... mount=takamine`. Of the
+  two `MCP bearer token rejected` lines, only the "another issuer" line has
+  another text on an extra mount: it names `external_auth.issuer of this mount`
+  instead of `config.ai.external_auth.issuer`, and on a mount with
+  `accept_admin_tokens=False` it says that the mount accepts external tokens
+  only, in place of the statement that the value was tried as a fast-domain
+  token. The "not a JWT" line has the same text on every mount. On a mount with
+  `accept_admin_tokens=False` the existing path does not run, so the guard
+  writes these two lines when it answers `401` itself. The lines of the default
+  mount keep their text.
 
 ### Transport error log lines
 
@@ -1647,7 +1673,7 @@ these requests, all anonymous (no `Authorization`, redirects not followed):
 | `external_auth config` | FAIL: one line per problem of `McpExternalAuthConfig.validate()` (or the value is not a `McpExternalAuthConfig`) |
 | `accept_admin_tokens` (`--mount`) | never fails; reports whether the chosen mount accepts fast-domain admin tokens next to external tokens (`McpMount.accept_admin_tokens`) |
 | `production opt-in` | WARN: production `exec_env` without `allow_in_production` (one flag for the default mount and every extra mount) |
-| `public paths` | never fails; printed for a valid bundle, with or without `--base-url`: the MCP path and the metadata path, which a forwarder in front of the server must pass and no other path needs to be public (`public_paths()` in `fast_domain.ai.api.protected_resource` is the source). The paths of the checked mount come first, then those of every other mount (default mount included) whose `resource` has the same origin, because one forwarder in front of that origin serves them all |
+| `public paths` | never fails; printed for a valid bundle, with or without `--base-url`: the MCP path and the metadata path, which a forwarder in front of the server must pass and no other path needs to be public. The doctor builds this list itself (`DoctorRun.public_list` in `fast_domain.ai.ops.doctor.common`; `check_public_paths` in `configuration.py` adds the line). The paths of the checked mount come first, then those of every other mount (default mount included) whose `resource` has the same origin, because one forwarder in front of that origin serves them all |
 | `idp discovery` | FAIL: neither discovery document loads |
 | `idp issuer` | FAIL: the document `issuer` is not exactly the configured `issuer` (both are printed) |
 | `idp jwks_uri` | WARN: the document `jwks_uri` differs from the configured `jwks_url` |
@@ -1657,6 +1683,7 @@ these requests, all anonymous (no `Authorization`, redirects not followed):
 | `idp client registration` | never fails; reports CIMD, DCR (`registration_endpoint`) or "predefined client only" |
 | `idp offline_access` | WARN: `scopes_supported` lacks `offline_access` (refresh may be unavailable) |
 | `idp jwks` | FAIL: the key set at `jwks_url` does not load or has no RSA key with a `kid`; the count is reported |
+| `base-url` (`--base-url`) | FAIL: `--base-url` is not an absolute http(s) URL with a host; none of the `--base-url` checks below runs and no probe is sent. Not printed for a usable URL |
 | `metadata route` (`--base-url`) | FAIL: `GET <base-url><metadata path>` is not 200, or `resource` / `authorization_servers` differ from the config |
 | `challenge` (`--base-url`) | FAIL: an anonymous `POST <base-url><MCP path>` (the path of `resource` for the default mount, the `path` of the mount for an extra one) is not 401 with a `WWW-Authenticate` that contains the expected `resource_metadata` URL. WARN: it needed one slash redirect to `<path>/` to get that `401` (the app does not redirect, so a forwarder or an older server version does) |
 | `base-url origin` (`--base-url`) | WARN: the origin differs from the origin of `resource`, so the probe proves the app but not the public route |

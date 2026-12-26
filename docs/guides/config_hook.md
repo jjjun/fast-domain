@@ -180,13 +180,17 @@ import すると `import repom` が `ConfigHookLoadError` (循環 import) で失
 ```python
 def hook_config(config):
     config.router_paths = ["src.routes"]
-    config.allowed_package_prefixes.add("src.")  # 未許可だと全 router が登録されない
+    config.allowed_package_prefixes.add("src.")  # 許可しないと src.routes の router は登録されない
     config.lifecycle_hooks.append("src.db:database_lifespan")
     config.server_port = 9000
     config.files.upload_path = "/app/shared_uploads"
     config.files.default_group = "anime"
     return config
 ```
+
+`src.` を許可しなかったときの挙動は、「[router / task package の許可 prefix](#router--task-package-の許可-prefix)」のとおりです。
+`discovery_strict` が `False` なら、`src.routes` を ERROR ログに出して読み飛ばし、他の package の router は登録します。
+`True` なら、`DiscoveryStrictError` で app の起動が失敗します。
 
 split root の例:
 
@@ -632,5 +636,3 @@ src/<project>/
 - `config_hooks/` の helper から `project.config` / `project.config_hook` を import しない（循環防止）
 - `__init__.py` は空のままにする（再エクスポートを置かない）
 - router path / task package / model location など一覧性が重要な設定は無理に切り出さなくてよい
-
-Last updated: 2026-11-22

@@ -66,6 +66,7 @@ FeatureDeclaration(
     name="auth",
     enabled_attr="auth.enable",
     router_path="fast_domain.auth.api",  # 固定パス
+    task_packages=("fast_domain.auth.tasks",),  # 固定パッケージ
     model_locations=("fast_domain.auth",),  # 固定位置
 )
 ```
@@ -84,6 +85,7 @@ FeatureDeclaration(
     enabled_attr="assets.enable",
     router_path_attr="assets.router_path",  # 動的に config.assets.router_path から取得
     task_packages_attr="assets.task_packages",  # 動的に取得
+    arq_definition_packages_attr="assets.arq_definition_packages",  # 動的に取得
     model_locations_attr="assets.model_location",  # 動的に取得
 )
 ```
@@ -117,6 +119,7 @@ FeatureDeclaration(
 
 **説明:**
 - ルーター: `fast_domain.auth.api` （固定）
+- タスクパッケージ: `fast_domain.auth.tasks` （固定）
 - モデル位置: `fast_domain.auth` パッケージ配下（固定）
 - 有効化: `config.auth.enable == True`
 
@@ -206,7 +209,13 @@ FeatureDeclaration(
 ```
 
 **説明:**
-- ルーター: 動的に `config.ai.router_path` から取得（既定 `fast_domain.ai.api`）
+- ルーター: ai package はルーターを定義しないので、登録されるルーターはない。`config.ai.enable` が
+  真のとき、`config.ai.router_path` の値（既定 `fast_domain.ai.api`）が `config.get_router_paths()` に
+  加わるが、この設定は現在、MCP の mount に影響しない。値を変えても、mount は移動も無効化もされない。
+  ただし、この値の package は router discovery が import するので、import できない package や
+  `config.allowed_package_prefixes` の範囲外の package を指定すると、discovery の失敗になる
+  （`config.discovery_strict` が偽なら ERROR ログを出してその package を読み飛ばし、真なら
+  `DiscoveryStrictError` で起動が失敗する）
 - タスクパッケージ: `fast_domain.ai.tasks` （固定。invoke タスク `ai.doctor`）
 - 有効化: `config.ai.enable == True`（既定は無効）
 - MCP ツールパッケージの探索は `FeatureDeclaration` ではなく `ai` feature 自身が
@@ -221,12 +230,14 @@ FeatureDeclaration(
     name="errorlog",
     enabled_attr="errorlog.enable",
     router_path_attr="errorlog.router_path",
+    task_packages=("fast_domain.errorlog.tasks",),
     model_locations=("fast_domain.errorlog",),
 )
 ```
 
 **説明:**
 - ルーター: 動的に `config.errorlog.router_path` から取得（既定 `fast_domain.errorlog.api`）
+- タスクパッケージ: 固定で `fast_domain.errorlog.tasks`
 - モデル位置: 固定で `fast_domain.errorlog`
 - 有効化: `config.errorlog.enable == True`（既定は無効）
 - 詳細は [errorlog](../errorlog.md) を参照
@@ -336,7 +347,10 @@ all_packages = config.get_task_packages()
 
 > **注意:** task loader は組み込み prefix（`fast_domain.` / `src.` / `app.` /
 > `myapp.` / `tasks` / `tests.`）と `config.allowed_package_prefixes` の和集合で
-> package を検証し、どちらにも合わない package は例外になって task が読み込まれません。
+> package を検証します。どちらにも合わない package は、router と同じく discovery の失敗として
+> 扱われます。`discovery_strict` が `True` なら `DiscoveryStrictError` が送出され、`False` なら
+> ERROR ログを出して、その package の task だけが読み込まれません。詳細は
+> [Config Hook Guide](../config_hook.md#router--task-package-の許可-prefix) を参照してください。
 
 ### 3. `config.get_model_locations()` - モデル位置解決
 
@@ -426,7 +440,7 @@ config.get_router_paths()
 FeatureDeclaration(
     name="mypkg",
     enabled_attr="mypkg.enable",
-    router_path="fast_domain.mypkg",           # 固定パス
+    router_path="fast_domain.mypkg.api",         # 固定パス
     task_packages=("fast_domain.mypkg.tasks",),  # 固定パッケージ
     model_locations=("fast_domain.mypkg",),      # 固定位置
 )
@@ -448,7 +462,7 @@ FeatureDeclaration(
 FeatureDeclaration(
     name="mypkg",
     enabled_attr="mypkg.enable",
-    router_path="fast_domain.mypkg",             # 固定
+    router_path="fast_domain.mypkg.api",         # 固定
     task_packages_attr="mypkg.task_packages",    # 動的
 )
 ```
@@ -478,8 +492,8 @@ Dynamic Route の場合、`config_hook.py` で初期値を設定することが�
 def hook_config(config):
     # ユーザーがカスタマイズしなかった場合のデフォルト値を設定
     if not config.mypkg.router_path:
-        config.mypkg.router_path = "fast_domain.mypkg"
-    
+        config.mypkg.router_path = "fast_domain.mypkg.api"
+
     return config
 ```
 
@@ -496,7 +510,7 @@ def hook_config(config):
 
 ## 📝 実装例：新機能 "reporting" を追加
 
-例: 報告機能（ルーター、タスク両方を持つ新機能）を追加する手順
+例: 報告機能（ルーター、タスク、モデルを持つ新機能）を fast-domain に追加する手順
 
 ### 1. Feature Declaration を追加
 
@@ -505,11 +519,11 @@ def hook_config(config):
 
 DEFAULT_FEATURE_DECLARATIONS: tuple[FeatureDeclaration, ...] = (
     # ... 既存の宣言 ...
-    
+
     FeatureDeclaration(
         name="reporting",
         enabled_attr="reporting.enable",
-        router_path="fast_domain.reporting",
+        router_path="fast_domain.reporting.api",
         task_packages=("fast_domain.reporting.tasks",),
         model_locations=("fast_domain.reporting",),
     ),
@@ -534,7 +548,7 @@ class ReportingConfig:
 from fast_domain.reporting.config import ReportingConfig
 
 @dataclass
-class FastDomainConfig:
+class FastDomainConfig(Config):
     # ... 既存フィールド ...
     reporting: ReportingConfig = field(default_factory=ReportingConfig)
 ```
@@ -547,31 +561,74 @@ class FastDomainConfig:
 def hook_config(config):
     # reporting 機能を有効化
     config.reporting.enable = True
-    
+
     return config
 ```
 
 ### 4. 実装ファイルを作成
 
+ルーターは `api` package に置きます。組み込み feature のルーターの package は、どれも `api` という
+名前です（`fast_domain.auth.api`、`fast_domain.invoke.api`、`fast_domain.assets.api`、
+`fast_domain.info.api`、`fast_domain.errorlog.api`）。
+
 ```
 src/fast_domain/reporting/
 ├── __init__.py
 ├── config.py          # ReportingConfig
-├── routes.py          # ルーター定義
 ├── models.py          # モデル定義
+├── api/
+│   ├── __init__.py    # ROUTERS を公開する
+│   └── routes.py      # ルーター定義
 └── tasks/
     ├── __init__.py
     └── reports.py     # タスク定義
 ```
 
+`discover_routers()`（`src/fast_domain/routes.py`）は、ルーターの package とその配下の各 module から、
+`ROUTERS`、なければ `router` という名前の属性を集めます。`api/__init__.py` は、`fast_domain.info.api`
+と同じ形でルーターを公開します。
+
+```python
+# src/fast_domain/reporting/api/__init__.py
+
+from .routes import router
+
+ROUTERS = (router,)
+```
+
 ### 5. 自動登録を確認
 
-実行時に、以下が自動入力されます：
-- ルーター: `fast_domain.reporting` が `get_router_paths()` に追加される
-- タスク: `fast_domain.reporting.tasks` が `get_task_packages()` に追加される
-- モデル: `fast_domain.reporting` が `get_model_locations()` に追加される
+`config.reporting.enable` が真のとき、次の値が解決結果に加わります。
 
-その後、`config_hook.py` は通常の処理を継続します（`apply_model_settings()` 等）。
+- ルーター: `fast_domain.reporting.api` が `get_router_paths()` に加わる
+- タスク: `fast_domain.reporting.tasks` が `get_task_packages()` に加わる
+- モデル: `fast_domain.reporting` が `get_model_locations()` に加わる
+
+fast-domain 自身の hook では、`apply_model_settings()`（`config_hooks/model.py`）が
+`config.get_model_locations()` の結果を `config.model_locations` に書き込みます。
+
+### 6. feature declaration の外で必要な配線を確認
+
+feature declaration が解決するのは、ルーターの package、タスクパッケージ、Arq definition package、
+モデル位置だけです。組み込み feature は、必要に応じて次の場所にも処理を持っています。
+新しい feature に当てはまるものを追加してください。
+
+- **extra の検査**: `validate_enabled_extras()`（`src/fast_domain/optional_dependencies.py`）。
+  feature が optional extra に依存するなら、feature が有効なときに `require_extra("<extra>")` を
+  呼ぶ分岐を追加します。新しい extra は、同じ module の `_EXTRA_MODULES` と `pyproject.toml` にも
+  追加します。DB を使う feature は `database_backed_features` に加えます。加えると、設定された DB の
+  driver の extra も検査されます。
+- **auth の必須化**: `FastDomainConfig.validate_http_security()`（`src/fast_domain/config.py`）の
+  `sensitive_features`。管理者向けの操作や情報を HTTP で公開する feature を加えます。加えると、
+  その feature が有効で `config.auth.enable` が偽のとき、`create_app()` が `RuntimeError` で失敗します。
+- **lifespan**: `load_lifecycle_hooks()`（`src/fast_domain/__init__.py`）。起動時や終了時の処理が
+  必要な feature は、feature が有効なときに自分の lifespan を登録する分岐を追加します
+  （`arq`、`tasks`、`errorlog`、`ai` がこの形です）。
+- **app への取り付け**: `create_app()`（`src/fast_domain/__init__.py`）。middleware のように、app を
+  作るときに取り付けるものは、ここで呼びます。`errorlog` は、有効なときに
+  `install_errorlog(app, config.errorlog)` を呼びます。
+- **alembic revision**: モデルを追加する feature は、`src/fast_domain/alembic/versions/` に revision を
+  追加します。手順は [Migrations Guide](../migrations.md) を参照してください。
 
 ## 🔍 トラブルシューティング
 
@@ -636,7 +693,3 @@ config.get_router_paths()
 
 - [Config Hook Guide](../config_hook.md) - 実行時カスタマイズ
 - [Architecture Vision](../architecture_vision.md) - 全体設計
-
----
-
-**最終更新:** 2026-09-29

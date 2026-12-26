@@ -27,6 +27,19 @@ incidents.
 `config.info.enable = True` にすると、起動時に `pip install fast-domain[auth]` を示すエラーになります。
 有効化後に無効にする場合は `config.info.enable = False` を設定します。
 
+auth extra が入っていても、`config.auth.enable` の既定値は `False` です。そのため、auth extra が
+入っている環境で、config hook が `config.auth.enable = True` も `config.info.enable = False` も
+設定しないと、アプリは起動しません。`config.info.enable` が真で `config.auth.enable` が偽になり、
+`create_app()` が呼ぶ `config.validate_http_security()` が `RuntimeError` を送出します。
+ほかの設定が既定のままなら、例外の文は次のとおりです。
+
+```text
+Authentication must be enabled for runtime information. Set config.auth.enable = True and configure JWT secret material and an authentication transport.
+```
+
+`info` を使うときは、`config.auth.enable = True` と、JWT の鍵、認証の transport を設定します
+（[Auth Guide](../auth/README.md) 参照）。使わないときは `config.info.enable = False` を設定します。
+
 `config.info.enable = True` と `config.info.router_path` により、router discovery で `/info` が登録されます。設定判断は `config.py` の生値だけでなく、`config_hook` を通した最終設定で行ってください。
 
 ## API
@@ -208,6 +221,38 @@ status です。これは floor 未満とは異なり、たとえば `N-113306-g
 
 The CLI also prints a `[File Descriptors]` section with the same process fd and
 connection breakdown as `GET /info/fds`.
+
+### `fast-domain.win-setup`
+
+`info` が有効なとき、task package `fast_domain.info.tasks` は `fast-domain.info` のほかに、
+Windows 向けの invoke task `fast-domain.win-setup` も登録します。この task は、実行した利用者の
+PowerShell profile を書き換えます。
+
+```bash
+uv run invoke fast-domain.win-setup
+uv run invoke fast-domain.win-setup --project-root <path> --profile-path <path>
+```
+
+- 同梱の `install-profile.ps1`（`fast_domain.scripts.powershell`）を、PowerShell で
+  `-NoProfile -ExecutionPolicy Bypass` を付けて実行します。PowerShell は `pwsh`、`powershell.exe`、
+  `powershell` の順に探します。
+- インストーラーは、`# >>> fast-domain task helper >>>` の行と `# <<< fast-domain task helper <<<` の
+  行で挟んだブロックを profile に書き込みます。ブロックの中身は、同梱の `fast-domain-profile.ps1` を
+  読み込む 1 行です。同じ 2 行に挟まれたブロックがすでにあれば置き換え、なければ profile の末尾に
+  追加します。profile のファイルやフォルダがなければ作ります。profile は、ファイル全体を UTF-8 で
+  保存し直します。
+- 読み込まれた `fast-domain-profile.ps1` は、project root に移動して `uv run invoke` を実行する
+  `fast-domain` 関数と、その task 名の Tab 補完を定義します。Tab 補完は、project root で
+  `uv run invoke --list` を実行して task 名を集め、`$env:TEMP` の下の cache ファイル
+  （`fast-domain-invoke-tasks-<project root のフォルダ名>-<hash>.txt`）に保存します。cache ファイルが
+  10 分より新しい間は、`uv run invoke --list` を実行し直しません。PSReadLine が使えるときは、Tab キーを
+  `MenuComplete` に割り当てます。この割り当ては、`fast-domain` に限らず、その PowerShell の
+  session の補完すべてに及びます。
+- `--project-root` は `fast-domain` 関数が使う project root で、省略すると現在のフォルダです。
+  `--profile-path` は書き換える profile で、省略すると PowerShell の `$PROFILE` です。
+- Windows 以外では何も変更せず、対応していないことを表示して終わります。PowerShell が見つからないときと、
+  インストーラーが 0 以外で終了したときは、`RuntimeError` になります。
+- invoke API からは実行できません（`api_enabled` を指定していないため）。
 
 ## 運用メモ
 
