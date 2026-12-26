@@ -106,6 +106,14 @@ or of `TenantMount` or `GoogleSignupProfile` in
   `create_register_router`, `create_profile_router`, and `create_google_router`
   receive an `AuthMount` and take mount-specific values such as the tenant, the
   cookie names, and the user manager from it.
+- Password login and Google sign-in issue the session through
+  `_issue_login_session` in `backend.py`. Both return the same body and set
+  the auth cookie, the `X-CSRF-Token` header and the CSRF cookie in the same
+  way. Only the login route sets the login-device cookie.
+- The register route and the admin user-creation route answer the errors of
+  a user creation with `400` through `map_user_create_errors` in
+  `api/routes/_shared.py`. They differ in the detail for an account that
+  already exists: `REGISTER_USER_ALREADY_EXISTS` and `USER_ALREADY_EXISTS`.
 
 ## Rate Limit Stores
 

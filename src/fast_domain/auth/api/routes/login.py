@@ -11,19 +11,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from fast_domain.auth._config import load_auth_runtime
 from fast_domain.auth.backend import (
     AuthMount,
-    apply_csrf_cookie,
-    apply_login_cookie,
+    _issue_login_session,
     apply_login_device_cookie,
     clear_auth_cookie,
     clear_csrf_cookie,
-    get_jwt_strategy,
 )
-from fast_domain.auth.csrf import (
-    CSRF_HEADER_NAME,
-    issue_csrf_token,
-    validate_cookie_login_origin,
-)
-from fast_domain.auth.jwt import FastDomainJWTStrategy, get_token_expiration_metadata
+from fast_domain.auth.csrf import validate_cookie_login_origin
 from fast_domain.auth.models import User, revoke_user_tokens
 from fast_domain.auth.rate_limit import (
     build_login_rate_limit_subject,
@@ -102,24 +95,8 @@ def create_login_router(mount: AuthMount) -> APIRouter:
             device_token = issue_login_device_token(rate_limit_subject, auth_config, mount.tenant)
             if device_token is not None:
                 apply_login_device_cookie(response, device_token, mount)
-            strategy = get_jwt_strategy(mount.tenant)
-            if isinstance(strategy, FastDomainJWTStrategy):
-                token, expiration_metadata = await strategy.write_token_with_metadata(user)
-            else:
-                token = await strategy.write_token(user)
-                expiration_metadata = get_token_expiration_metadata(token)
-            apply_login_cookie(response, token, mount)
-            csrf_token = issue_csrf_token(token) if auth_config.enable_cookie else None
-            if csrf_token:
-                response.headers[CSRF_HEADER_NAME] = csrf_token
-                apply_csrf_cookie(response, csrf_token, mount)
 
-            return TokenResponse(
-                access_token=token,
-                token_type="bearer",
-                csrf_token=csrf_token,
-                **expiration_metadata,
-            )
+            return await _issue_login_session(response, user, mount, auth_config)
 
     @router.post(
         "/logout",

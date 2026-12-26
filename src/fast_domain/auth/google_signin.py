@@ -19,14 +19,8 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from fast_domain.auth.backend import (
-    AuthMount,
-    apply_csrf_cookie,
-    apply_login_cookie,
-    get_jwt_strategy,
-)
+from fast_domain.auth.backend import AuthMount, _issue_login_session
 from fast_domain.auth.config import AuthConfig
-from fast_domain.auth.csrf import CSRF_HEADER_NAME, issue_csrf_token
 from fast_domain.auth.google import (
     GOOGLE_DOMAIN_NOT_ALLOWED,
     GOOGLE_EMAIL_NOT_VERIFIED,
@@ -35,7 +29,6 @@ from fast_domain.auth.google import (
     GoogleIdentity,
     GoogleIdentityError,
 )
-from fast_domain.auth.jwt import FastDomainJWTStrategy, get_token_expiration_metadata
 from fast_domain.auth.manager import hash_password_async
 from fast_domain.auth.models import OAuthAccount, User
 from fast_domain.auth.normalization import (
@@ -207,24 +200,9 @@ async def complete_google_login(
             },
         )
     await record_login_success(rate_limit_subject, auth_config)
-    strategy = get_jwt_strategy(mount.tenant)
-    if isinstance(strategy, FastDomainJWTStrategy):
-        token, expiration_metadata = await strategy.write_token_with_metadata(user)
-    else:
-        token = await strategy.write_token(user)
-        expiration_metadata = get_token_expiration_metadata(token)
-    apply_login_cookie(response, token, mount)
-    csrf_token = issue_csrf_token(token) if auth_config.enable_cookie else None
-    if csrf_token:
-        response.headers[CSRF_HEADER_NAME] = csrf_token
-        apply_csrf_cookie(response, csrf_token, mount)
+    token_response = await _issue_login_session(response, user, mount, auth_config)
     logger.debug("Google ID token sign-in succeeded", extra={"sub": identity.subject})
-    return TokenResponse(
-        access_token=token,
-        token_type="bearer",
-        csrf_token=csrf_token,
-        **expiration_metadata,
-    )
+    return token_response
 
 
 async def raise_google_identity_error(

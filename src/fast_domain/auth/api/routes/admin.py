@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from fastapi_users.exceptions import InvalidPasswordException, UserAlreadyExists
 from repom.database import get_async_db_session
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
@@ -11,7 +10,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from fast_domain.auth._config import load_auth_runtime
 from fast_domain.auth.capabilities import normalize_capability_name, set_capability
-from fast_domain.auth.config import AuthProductionConfigError
 from fast_domain.auth.deletion import UserDeletionVetoed, delete_user
 from fast_domain.auth.dependencies import require_admin
 from fast_domain.auth.manager import get_user_manager_for
@@ -33,9 +31,8 @@ from fast_domain.auth.schemas import (
     ManagedUserRead,
     UserCreate,
 )
-from fast_domain.exceptions import is_unique_violation
 
-from ._shared import raise_invalid_password, to_managed_user_read
+from ._shared import map_user_create_errors, to_managed_user_read
 
 
 async def _load_capability_target(
@@ -76,7 +73,9 @@ def create_admin_router() -> APIRouter:
         _: User = Depends(require_admin),
         session: AsyncSession = Depends(get_async_db_session),
     ) -> ManagedUserRead:
-        try:
+        # Tenant and role normalisation run inside the block, so their
+        # ValueError is answered with 400 as well.
+        with map_user_create_errors(duplicate_detail="USER_ALREADY_EXISTS"):
             tenant = normalize_tenant(payload.tenant)
             user_manager = await get_user_manager_for(tenant)(session=session)
             create_payload = UserCreate(
@@ -92,23 +91,6 @@ def create_admin_router() -> APIRouter:
                 tenant=tenant,
             )
             user = await user_manager.create(create_payload, safe=False)
-        except UserAlreadyExists as exc:
-            raise HTTPException(status_code=400, detail="USER_ALREADY_EXISTS") from exc
-        except IntegrityError as exc:
-            # Same duplicate-email race as the public register route: treat a
-            # DB-level uniqueness violation the same as UserAlreadyExists.
-            # Anything else (e.g. a NOT NULL or foreign-key violation) is a
-            # genuine server-side fault, not a duplicate user, so let it
-            # propagate.
-            if not is_unique_violation(exc):
-                raise
-            raise HTTPException(status_code=400, detail="USER_ALREADY_EXISTS") from exc
-        except InvalidPasswordException as exc:
-            raise_invalid_password(exc)
-        except AuthProductionConfigError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
         return to_managed_user_read(user)
 

@@ -8,7 +8,7 @@
   (`TenantMount`, `GoogleSignupProfile`, mount resolution), `validation.py`
   (structured production-safety checks)
 - backend: `src/fast_domain/auth/backend.py` (per-mount registry, JWT strategy
-  cache, cookie helpers)
+  cache, cookie helpers, session issuance after sign-in)
 - dependencies: `src/fast_domain/auth/dependencies.py`; role hierarchy in
   `roles.py`, capability persistence in `capabilities.py`
 - manager and user database: `src/fast_domain/auth/manager.py`

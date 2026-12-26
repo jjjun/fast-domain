@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from fast_domain.auth._config import load_auth_runtime
 from fast_domain.auth.backend import AuthMount
+from fast_domain.auth.config import AuthConfig
 from fast_domain.auth.csrf import validate_cookie_login_origin
 from fast_domain.auth.google import GoogleIdentityError, verify_google_id_token
 from fast_domain.auth.google_signin import (
@@ -21,6 +22,7 @@ from fast_domain.auth.google_signin import (
     raise_google_identity_error,
 )
 from fast_domain.auth.rate_limit import (
+    LoginRateLimitSubject,
     build_ip_login_rate_limit_subject,
     build_rate_limit_response,
     release_login_attempt,
@@ -42,6 +44,30 @@ GOOGLE_REDIRECT_URI_NOT_ALLOWED = "GOOGLE_REDIRECT_URI_NOT_ALLOWED"
 GOOGLE_TOKEN_ENDPOINT_UNAVAILABLE = "GOOGLE_TOKEN_ENDPOINT_UNAVAILABLE"
 
 
+async def _reserve_sign_in_attempt(
+    request: Request,
+) -> tuple[AuthConfig, LoginRateLimitSubject, JSONResponse | None]:
+    """Reserve a sign-in attempt for the client IP before anything is verified.
+
+    Returns the auth config and the rate-limit subject of the request, and the
+    ``429`` response the route must return when a limit is reached (``None``
+    when the attempt is admitted).
+    """
+    auth_config = load_auth_runtime().auth
+    rate_limit_subject = build_ip_login_rate_limit_subject(request, auth_config)
+    rate_limit_decision = await reserve_login_attempt(
+        rate_limit_subject,
+        auth_config,
+    )
+    if rate_limit_decision is not None:
+        return (
+            auth_config,
+            rate_limit_subject,
+            build_rate_limit_response(rate_limit_decision, auth_config),
+        )
+    return auth_config, rate_limit_subject, None
+
+
 def create_google_router(
     mount: AuthMount,
     *,
@@ -61,6 +87,42 @@ def create_google_router(
     so a caller that omits them never silently disables a global requirement.
     """
     router = APIRouter()
+
+    async def _verify_and_complete(
+        id_token: str,
+        *,
+        nonce: str | None,
+        response: Response,
+        session: AsyncSession,
+        auth_config: AuthConfig,
+        rate_limit_subject: LoginRateLimitSubject,
+    ) -> TokenResponse:
+        """Verify a Google ID token for this profile and sign its user in."""
+        try:
+            identity = await verify_google_id_token(
+                id_token,
+                auth_config=auth_config,
+                expected_nonce=nonce,
+                client_id=client_id,
+                require_nonce=require_nonce,
+            )
+        except GoogleIdentityError as exc:
+            await raise_google_identity_error(
+                exc,
+                rate_limit_subject=rate_limit_subject,
+                auth_config=auth_config,
+            )
+
+        return await complete_google_login(
+            identity,
+            response=response,
+            session=session,
+            auth_config=auth_config,
+            mount=mount,
+            rate_limit_subject=rate_limit_subject,
+            allow_signup=allow_signup,
+            signup_role=signup_role,
+        )
 
     @router.post(
         path,
@@ -85,39 +147,19 @@ def create_google_router(
         response: Response,
         session: AsyncSession = Depends(get_async_db_session),
     ) -> TokenResponse | JSONResponse:
-        auth_config = load_auth_runtime().auth
-        rate_limit_subject = build_ip_login_rate_limit_subject(request, auth_config)
-        rate_limit_decision = await reserve_login_attempt(
-            rate_limit_subject,
-            auth_config,
+        auth_config, rate_limit_subject, rate_limited = await _reserve_sign_in_attempt(
+            request
         )
-        if rate_limit_decision is not None:
-            return build_rate_limit_response(rate_limit_decision, auth_config)
+        if rate_limited is not None:
+            return rate_limited
 
-        try:
-            identity = await verify_google_id_token(
-                payload.id_token,
-                auth_config=auth_config,
-                expected_nonce=payload.nonce,
-                client_id=client_id,
-                require_nonce=require_nonce,
-            )
-        except GoogleIdentityError as exc:
-            await raise_google_identity_error(
-                exc,
-                rate_limit_subject=rate_limit_subject,
-                auth_config=auth_config,
-            )
-
-        return await complete_google_login(
-            identity,
+        return await _verify_and_complete(
+            payload.id_token,
+            nonce=payload.nonce,
             response=response,
             session=session,
             auth_config=auth_config,
-            mount=mount,
             rate_limit_subject=rate_limit_subject,
-            allow_signup=allow_signup,
-            signup_role=signup_role,
         )
 
     if client_secret:
@@ -150,14 +192,11 @@ def create_google_router(
             response: Response,
             session: AsyncSession = Depends(get_async_db_session),
         ) -> TokenResponse | JSONResponse:
-            auth_config = load_auth_runtime().auth
-            rate_limit_subject = build_ip_login_rate_limit_subject(request, auth_config)
-            rate_limit_decision = await reserve_login_attempt(
-                rate_limit_subject,
-                auth_config,
+            auth_config, rate_limit_subject, rate_limited = await _reserve_sign_in_attempt(
+                request
             )
-            if rate_limit_decision is not None:
-                return build_rate_limit_response(rate_limit_decision, auth_config)
+            if rate_limited is not None:
+                return rate_limited
             if payload.redirect_uri not in (allowed_redirect_uris or []):
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
@@ -227,29 +266,13 @@ def create_google_router(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail=GOOGLE_CODE_INVALID,
                 ) from exc
-            try:
-                identity = await verify_google_id_token(
-                    id_token,
-                    auth_config=auth_config,
-                    expected_nonce=payload.nonce,
-                    client_id=client_id,
-                    require_nonce=require_nonce,
-                )
-            except GoogleIdentityError as exc:
-                await raise_google_identity_error(
-                    exc,
-                    rate_limit_subject=rate_limit_subject,
-                    auth_config=auth_config,
-                )
-            return await complete_google_login(
-                identity,
+            return await _verify_and_complete(
+                id_token,
+                nonce=payload.nonce,
                 response=response,
                 session=session,
                 auth_config=auth_config,
-                mount=mount,
                 rate_limit_subject=rate_limit_subject,
-                allow_signup=allow_signup,
-                signup_role=signup_role,
             )
 
     return router

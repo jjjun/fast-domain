@@ -19,11 +19,17 @@ from fastapi_users.authentication import (
 
 from fast_domain.auth._config import load_auth_runtime
 from fast_domain.auth.config import AuthConfig, ResolvedAuthMount
-from fast_domain.auth.jwt import FastDomainJWTStrategy, is_asymmetric_jwt_algorithm
+from fast_domain.auth.csrf import CSRF_HEADER_NAME, issue_csrf_token
+from fast_domain.auth.jwt import (
+    FastDomainJWTStrategy,
+    get_token_expiration_metadata,
+    is_asymmetric_jwt_algorithm,
+)
 from fast_domain.auth.manager import get_user_manager_for
 from fast_domain.auth.models import User
 from fast_domain.auth.mounts import _longest_prefix_mount
 from fast_domain.auth.normalization import normalize_tenant
+from fast_domain.auth.schemas import TokenResponse
 
 logger = logging.getLogger(__name__)
 
@@ -300,6 +306,41 @@ def clear_login_device_cookie(response: Response, mount: AuthMount) -> None:
         secure=auth_config.cookie_secure,
         samesite=auth_config.cookie_samesite,
         path=mount.login_endpoint,
+    )
+
+
+async def _issue_login_session(
+    response: Response,
+    user: User,
+    mount: AuthMount,
+    auth_config: AuthConfig,
+) -> TokenResponse:
+    """Issue the access token of a signed-in user and set its cookies.
+
+    Password login and Google sign-in both end here, so the two entry points
+    return the same body and set the same cookies. The token is written with
+    the JWT strategy of ``mount``. With cookie authentication enabled, the
+    response gets the auth cookie, then the ``X-CSRF-Token`` header, then the
+    CSRF cookie; the CSRF token is bound to the access token issued here.
+    Without it, the response gets no cookie and no CSRF token.
+    """
+    strategy = get_jwt_strategy(mount.tenant)
+    if isinstance(strategy, FastDomainJWTStrategy):
+        token, expiration_metadata = await strategy.write_token_with_metadata(user)
+    else:
+        token = await strategy.write_token(user)
+        expiration_metadata = get_token_expiration_metadata(token)
+    apply_login_cookie(response, token, mount)
+    csrf_token = issue_csrf_token(token) if auth_config.enable_cookie else None
+    if csrf_token:
+        response.headers[CSRF_HEADER_NAME] = csrf_token
+        apply_csrf_cookie(response, csrf_token, mount)
+
+    return TokenResponse(
+        access_token=token,
+        token_type="bearer",
+        csrf_token=csrf_token,
+        **expiration_metadata,
     )
 
 
