@@ -122,6 +122,43 @@ or of `TenantMount` or `GoogleSignupProfile` in
   `__all__`, so existing imports of the stores from
   `fast_domain.auth.rate_limit` keep working.
 
+## Signed Tokens
+
+- The CSRF token and the login-device token have the same shape,
+  `<payload>.<signature>`: the claims as compact JSON with sorted keys, and an
+  HMAC-SHA256 signature over the encoded payload text, both as base64url text
+  without padding. `_signed_token.py` signs and verifies this shape for both
+  tokens (`sign_claims`, `verify_claims`). The module is internal to
+  `fast_domain.auth`.
+- `csrf.py` and `rate_limit.py` keep what differs between the two tokens: the
+  signing key, the claims and the claim checks. Each of them also splits its
+  token string into the two parts.
+- `verify_claims` validates the text of both parts instead of filtering it.
+  Non-ASCII text, whitespace, and any other character that is not base64 make
+  the token invalid. It compares the decoded signature with the expected one
+  in a single `hmac.compare_digest` call, whatever length the decoded
+  signature has, and it parses the JSON payload only after the signature has
+  matched.
+- For any token text that is not valid, `validate_csrf_token` returns `False`
+  and `validate_login_device_token` returns `None`. A malformed token does not
+  raise. The errors that the two functions can still raise for a token text
+  are errors of the configuration. The next two items list them.
+- `validate_csrf_token` decides first what needs no key. It returns `False`
+  before it reads the key for a missing token, a token without a `.`, a
+  missing CSRF cookie, a token or CSRF cookie that is not ASCII, and a token
+  that differs from the CSRF cookie. For every other token it reads the key
+  before it decodes the token, so an error of the configuration is raised
+  whether the token is well formed or not. The error is a `RuntimeError` when
+  the configuration has neither `secret_key` nor `private_key`, and a
+  `UnicodeEncodeError` when the key material cannot be encoded as UTF-8.
+- `validate_login_device_token` derives its key after both parts of the token
+  have decoded. Without `secret_key` and `private_key` it raises a
+  `RuntimeError` only for such a token, and returns `None` for a token whose
+  parts do not decode. With key material that cannot be encoded as UTF-8 it
+  returns `None` for every token.
+- A token is validated in the exact text in which it was issued, because a
+  browser returns it unchanged. A change to `_signed_token.py` must keep that.
+
 ## Schemas
 
 - `UserProfileFields`, `UserIdentityProfile`, and `RoleManagedUserResponse` are

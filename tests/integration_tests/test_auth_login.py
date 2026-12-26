@@ -779,6 +779,89 @@ class TestLoginRateLimitContract:
         assert "retry_after" in after_device_limit.json()
         assert "retry-after" in after_device_limit.headers
 
+    @pytest.mark.parametrize(
+        "malform",
+        [
+            pytest.param(
+                lambda cookie: cookie[:-40] + "!!" + cookie[-40:],
+                id="junk-in-signature",
+            ),
+            pytest.param(lambda cookie: cookie + "==", id="excess-padding"),
+            pytest.param(lambda cookie: cookie.replace(".", ""), id="missing-separator"),
+            pytest.param(lambda cookie: cookie + "\u00e9", id="non-ascii-suffix"),
+            pytest.param(lambda cookie: "\u00e9.\u00e9", id="non-ascii-only"),
+        ],
+    )
+    def test_malformed_device_cookie_gives_no_exemption_and_no_error(
+        self,
+        auth_client_factory,
+        test_config,
+        malform,
+    ):
+        client = _configured_auth_client(
+            auth_client_factory,
+            test_config,
+            {
+                "enable_cookie": False,
+                "login_rate_limit_enabled": True,
+                "rate_limit_store": "memory",
+                "login_rate_limit_window_seconds": 60,
+                "login_rate_limit_max_failed_by_email": 2,
+                "login_rate_limit_max_failed_by_ip": 100,
+                "login_rate_limit_max_failed_by_email_ip": 100,
+                "login_rate_limit_trust_forwarded_for": True,
+            },
+        )
+        registration = client.post(
+            "/auth/register",
+            json={
+                "email": "device-malformed@example.com",
+                "password": "password123",
+                "display_name": "Device Malformed",
+            },
+        )
+        assert registration.status_code == 201
+        initial_login = client.post(
+            "/auth/login",
+            data={"username": "device-malformed@example.com", "password": "password123"},
+            headers={"X-Forwarded-For": "203.0.113.10"},
+        )
+        assert initial_login.status_code == 200
+        device_cookie = client.cookies.get("login_device_cookie")
+        assert device_cookie is not None
+
+        client.cookies.clear()
+        for forwarded_for in ("203.0.113.11", "203.0.113.12"):
+            failure = client.post(
+                "/auth/login",
+                data={"username": "device-malformed@example.com", "password": "wrong"},
+                headers={"X-Forwarded-For": forwarded_for},
+            )
+            assert failure.status_code == 400
+
+        # The email bucket is full. A malformed device cookie is treated like
+        # no device cookie: the login is rate limited, and it is not an error.
+        malformed = malform(device_cookie).encode("latin-1")
+        with_malformed = client.post(
+            "/auth/login",
+            data={"username": "device-malformed@example.com", "password": "password123"},
+            headers={
+                "X-Forwarded-For": "203.0.113.13",
+                "Cookie": b"login_device_cookie=" + malformed,
+            },
+        )
+        assert with_malformed.status_code == 429
+
+        with_device = client.post(
+            "/auth/login",
+            data={"username": "device-malformed@example.com", "password": "password123"},
+            headers={
+                "X-Forwarded-For": "203.0.113.14",
+                "Cookie": f"login_device_cookie={device_cookie}",
+            },
+        )
+        assert with_device.status_code == 200
+
     def test_device_cookie_is_tenant_scoped_and_mount_names_differ(
         self,
         auth_client_factory,

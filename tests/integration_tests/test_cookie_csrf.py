@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+
 import pytest
 from fastapi import APIRouter, Depends
 
@@ -306,3 +308,75 @@ def test_proxy_derived_same_origin_is_allowed(
         },
     )
     assert response.status_code == 200
+
+
+def _deeply_nested_json_token(_token: str) -> str:
+    # Well-formed base64url whose JSON nests deeper than the parser allows.
+    payload = base64.urlsafe_b64encode(b"[" * 100_000).rstrip(b"=").decode("ascii")
+    return f"{payload}.AAAA"
+
+
+@pytest.mark.parametrize(
+    "malform",
+    [
+        pytest.param(lambda token: token[:-40] + "!!" + token[-40:], id="junk-in-signature"),
+        pytest.param(lambda token: token + "==", id="excess-padding"),
+        pytest.param(lambda token: token[:5] + " " + token[5:], id="space-in-payload"),
+        pytest.param(lambda token: token + "\u00e9", id="non-ascii-suffix"),
+        pytest.param(lambda token: "\u00e9.\u00e9", id="non-ascii-only"),
+        pytest.param(_deeply_nested_json_token, id="deeply-nested-json"),
+    ],
+)
+def test_malformed_csrf_token_is_rejected_with_403(
+    auth_client_factory, monkeypatch, csrf_test_app, malform
+):
+    client = _csrf_client(auth_client_factory, monkeypatch, csrf_test_app)
+    auth_data = create_test_user_with_role(client, email="csrf-malformed@example.com", role="admin")
+    malformed = malform(auth_data["csrf_token"]).encode("latin-1")
+    auth_cookie = client.cookies.get("access_token").encode("ascii")
+
+    # The same malformed value is sent as the header and as the double-submit
+    # cookie, so the request reaches the token's signature check. The raw
+    # Cookie header replaces the client's cookie jar for this request.
+    response = client.post(
+        "/mutate",
+        headers={
+            "Origin": "https://app.example.test",
+            CSRF_HEADER_NAME: malformed,
+            "Cookie": b"access_token=" + auth_cookie + b"; csrf_token=" + malformed,
+        },
+    )
+
+    assert response.status_code == 403
+    assert response.json() == {"detail": "CSRF token validation failed"}
+    assert CSRF_HEADER_NAME not in response.headers
+
+    # A rejected request does not consume the token that was issued.
+    accepted = client.post(
+        "/mutate",
+        headers={
+            "Origin": "https://app.example.test",
+            CSRF_HEADER_NAME: auth_data["csrf_token"],
+        },
+    )
+    assert accepted.status_code == 200
+
+
+def test_non_ascii_csrf_cookie_is_rejected_with_403(
+    auth_client_factory, monkeypatch, csrf_test_app
+):
+    client = _csrf_client(auth_client_factory, monkeypatch, csrf_test_app)
+    auth_data = create_test_user_with_role(client, email="csrf-cookie-bytes@example.com", role="admin")
+    auth_cookie = client.cookies.get("access_token").encode("ascii")
+
+    response = client.post(
+        "/mutate",
+        headers={
+            "Origin": "https://app.example.test",
+            CSRF_HEADER_NAME: auth_data["csrf_token"],
+            "Cookie": b"access_token=" + auth_cookie + b"; csrf_token=\xe9",
+        },
+    )
+
+    assert response.status_code == 403
+    assert response.json() == {"detail": "CSRF token validation failed"}

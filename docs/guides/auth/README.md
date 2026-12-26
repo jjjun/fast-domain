@@ -17,6 +17,8 @@
 - models: `src/fast_domain/auth/models.py`
 - login rate limiting: `rate_limit.py` and `rate_limit_store.py`
 - CSRF: `csrf.py` and `middleware.py`
+- signing and verifying the CSRF token and the login-device token:
+  `_signed_token.py` (internal)
 - stream-safe auth: `streaming.py`
 - operator tooling: `ops/` package, `scripts/`, `tasks/auth.py`
 

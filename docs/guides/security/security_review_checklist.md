@@ -163,7 +163,7 @@ route/task/model の inventory を作らないでください。
 
 - 性質: Cookie を伴う unsafe request が CSRF 保護を通り、Bearer token があるだけで Cookie の CSRF 条件を回避しない。forwarded origin は信頼された proxy が client header を除去して再設定する場合だけ使う。
 - 対象面: Cookie login/logout、CSRF middleware、credentialed CORS、reverse proxy。
-- 根拠: `docs/guides/auth/README.md`、`docs/guides/production.md`、`src/fast_domain/auth/csrf.py`、`src/fast_domain/auth/middleware.py`、`tests/integration_tests/test_cookie_auth.py`、`tests/integration_tests/test_auth_tenant_mounts.py`。
+- 根拠: `docs/guides/auth/README.md`、`docs/guides/production.md`、`src/fast_domain/auth/csrf.py`、`src/fast_domain/auth/_signed_token.py`、`src/fast_domain/auth/middleware.py`、`tests/integration_tests/test_cookie_auth.py`、`tests/integration_tests/test_auth_tenant_mounts.py`、`tests/unit_tests/test_auth_token_vectors.py`。
 - 確認方法: trusted/untrusted Origin、Referer、missing/wrong/expired CSRF token、auth Cookie と Bearer の併用、forwarded header の有無を分けて確認する。 Include password and Google login initiation: reject untrusted browser origins before authentication, and allow trusted/same-origin and signal-free clients.
 - 結果: `未確認` / 証拠: —
 
@@ -187,7 +187,7 @@ route/task/model の inventory を作らないでください。
 
 - 性質: password login と Google sign-in の失敗が設定された email、IP、email+IP limit に従う。production multi-process で共有 store を選ぶ。
 - 対象面: `/auth/login`、Google sign-in、rate-limit store、trusted client IP。
-- 根拠: `docs/guides/auth/README.md`、`src/fast_domain/auth/rate_limit.py`、`src/fast_domain/auth/rate_limit_store.py`、`tests/unit_tests/test_auth_rate_limit.py`、`tests/unit_tests/test_auth_google.py`。
+- 根拠: `docs/guides/auth/README.md`、`src/fast_domain/auth/rate_limit.py`、`src/fast_domain/auth/rate_limit_store.py`、`src/fast_domain/auth/_signed_token.py`、`tests/unit_tests/test_auth_rate_limit.py`、`tests/unit_tests/test_auth_google.py`、`tests/unit_tests/test_auth_token_vectors.py`。
 - 確認方法: tenant、email/IP key、success reset、unknown client IP、proxy trust、memory/Redis backend を分け、429 と retry 情報を確認する。password login では device cookie の署名・tenant・email hash・有効期間・per-device limit を確認し、email bucket だけが skip され、IP と email+IP bucket は引き続き適用されることも確認する。
 - 結果: `未確認` / 証拠: —
 
@@ -517,3 +517,8 @@ not state that those dependencies were security-audited.
 
 - `Authorization: Bearer` header から token を読む処理は `src/fast_domain/auth/bearer.py` の `read_bearer_token` にあり、stream authentication helper (`src/fast_domain/auth/streaming.py`) と MCP の guard (`src/fast_domain/ai/api/auth_guard.py`) の両方が使います。そのため、この 2 つの file を根拠に挙げている `AUTH-05` と `AI-01` の根拠に、この module を追加しました。
 - 追記だけで、`AUTH-05` と `AI-01` のレビューは行っていません (結果は `未確認` のままです)。
+
+### 2026-12-27 — CSRF token と login device token の署名を扱う module (AUTH-02、AUTH-04)
+
+- CSRF token と login device token の署名と検証は `src/fast_domain/auth/_signed_token.py` の `sign_claims` と `verify_claims` にあり、`src/fast_domain/auth/csrf.py` と `src/fast_domain/auth/rate_limit.py` の両方が使います。そのため、この 2 つの file を根拠に挙げている `AUTH-02` と `AUTH-04` の根拠に、この module と `tests/unit_tests/test_auth_token_vectors.py` を追加しました。
+- 追記だけで、`AUTH-02` と `AUTH-04` のレビューは行っていません (結果は `未確認` のままです)。

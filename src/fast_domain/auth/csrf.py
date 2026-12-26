@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import base64
 import hashlib
 import hmac
-import json
 import secrets
 import time
 from urllib.parse import urlparse
@@ -13,15 +11,9 @@ from urllib.parse import urlparse
 from fastapi import HTTPException, Request
 
 from fast_domain.auth._config import load_auth_runtime
+from fast_domain.auth._signed_token import sign_claims, verify_claims
 
 CSRF_HEADER_NAME = "X-CSRF-Token"
-
-def _urlsafe_encode(value: bytes) -> str:
-    return base64.urlsafe_b64encode(value).rstrip(b"=").decode("ascii")
-
-
-def _urlsafe_decode(value: str) -> bytes:
-    return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
 
 
 def _csrf_secret() -> bytes:
@@ -39,18 +31,12 @@ def _cookie_fingerprint(cookie_token: str) -> str:
 def issue_csrf_token(cookie_token: str) -> str:
     """Issue a short-lived token bound to the current authentication cookie."""
     auth_config = load_auth_runtime().auth
-    payload = {
+    claims = {
         "cookie": _cookie_fingerprint(cookie_token),
         "expires": int(time.time()) + auth_config.csrf_token_ttl_seconds,
         "nonce": secrets.token_urlsafe(24),
     }
-    encoded_payload = _urlsafe_encode(
-        json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
-    )
-    signature = hmac.new(
-        _csrf_secret(), encoded_payload.encode("ascii"), hashlib.sha256
-    ).digest()
-    return f"{encoded_payload}.{_urlsafe_encode(signature)}"
+    return sign_claims(claims, _csrf_secret())
 
 
 def validate_csrf_token(
@@ -58,27 +44,45 @@ def validate_csrf_token(
     cookie_token: str,
     csrf_cookie_token: str | None,
 ) -> bool:
-    """Validate a signed double-submit token for an auth cookie."""
+    """Validate a signed double-submit token for an auth cookie.
+
+    A token that is not valid gives ``False``, whatever text it holds: a
+    malformed token is rejected, it does not raise.
+
+    What needs no key is decided first. A missing token, a token without a
+    ``.``, a missing CSRF cookie, a token or CSRF cookie that is not ASCII,
+    and a token that differs from the CSRF cookie give ``False`` before the
+    key is read. Every other token reads the key (see ``_csrf_secret``),
+    whether it is well formed or not. For those tokens an error of the
+    configuration is raised: ``RuntimeError`` without key material, and
+    ``UnicodeEncodeError`` for key material that cannot be encoded as UTF-8.
+    """
     if not token or "." not in token:
         return False
-    if csrf_cookie_token is None or not hmac.compare_digest(token, csrf_cookie_token):
+    if csrf_cookie_token is None:
+        return False
+    # hmac.compare_digest refuses non-ASCII text, and an issued token is ASCII.
+    if not (token.isascii() and csrf_cookie_token.isascii()):
+        return False
+    if not hmac.compare_digest(token, csrf_cookie_token):
         return False
 
+    # Read before the token is decoded, so that an error of the configuration
+    # does not depend on whether the token is well formed.
+    secret = _csrf_secret()
     encoded_payload, encoded_signature = token.rsplit(".", 1)
-    expected_signature = hmac.new(
-        _csrf_secret(), encoded_payload.encode("ascii"), hashlib.sha256
-    ).digest()
-    try:
-        signature = _urlsafe_decode(encoded_signature)
-        payload = json.loads(_urlsafe_decode(encoded_payload))
-    except (ValueError, json.JSONDecodeError, UnicodeDecodeError):
+    claims = verify_claims(encoded_payload, encoded_signature, lambda: secret)
+    if claims is None:
         return False
 
-    if not hmac.compare_digest(signature, expected_signature):
+    try:
+        cookie_fingerprint = _cookie_fingerprint(cookie_token)
+    except UnicodeEncodeError:
+        # A lone surrogate cannot be hashed, so no token is issued for it.
         return False
-    if payload.get("cookie") != _cookie_fingerprint(cookie_token):
+    if claims.get("cookie") != cookie_fingerprint:
         return False
-    expires = payload.get("expires")
+    expires = claims.get("expires")
     if not isinstance(expires, int) or expires < int(time.time()):
         return False
 

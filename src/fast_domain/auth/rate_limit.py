@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-import base64
-import binascii
 import hmac
-import json
 import logging
 import secrets
 import time
@@ -17,6 +14,7 @@ from fastapi import Request, status
 from fastapi.responses import JSONResponse
 
 from fast_domain.auth._config import load_auth_runtime
+from fast_domain.auth._signed_token import sign_claims, verify_claims
 from fast_domain.auth.config import AuthConfig
 from fast_domain.auth.rate_limit_store import (
     InMemoryRateLimitStore,
@@ -393,22 +391,14 @@ def issue_login_device_token(
     if not config.login_device_cookie_enabled or subject.email_hash is None:
         return None
 
-    payload = {
+    claims = {
         "version": LOGIN_DEVICE_TOKEN_VERSION,
         "tenant": tenant,
         "email_hash": subject.email_hash,
         "nonce": secrets.token_urlsafe(32),
         "issued_at": int(time.time()),
     }
-    encoded_payload = _urlsafe_encode(
-        json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
-    )
-    signature = hmac.new(
-        _login_device_signing_key(config),
-        encoded_payload.encode("ascii"),
-        sha256,
-    ).digest()
-    return f"{encoded_payload}.{_urlsafe_encode(signature)}"
+    return sign_claims(claims, _login_device_signing_key(config))
 
 
 def validate_login_device_token(
@@ -417,7 +407,16 @@ def validate_login_device_token(
     config: AuthConfig,
     tenant: str,
 ) -> str | None:
-    """Return the nonce hash when a device token is valid for this login."""
+    """Return the nonce hash when a device token is valid for this login.
+
+    A token that is not valid gives ``None``, whatever text it holds: a
+    malformed token is rejected, it does not raise. Key material that cannot
+    be encoded as UTF-8 signs no token, so every token gives ``None`` with it.
+
+    The only error raised for a token is the ``RuntimeError`` of a
+    configuration without key material (see ``_login_device_signing_key``),
+    and only for a token whose two parts decode.
+    """
     if (
         not config.login_device_cookie_enabled
         or not token
@@ -425,23 +424,20 @@ def validate_login_device_token(
         or config.login_device_cookie_max_age_seconds <= 0
     ):
         return None
-
-    try:
-        encoded_payload, encoded_signature = token.split(".", 1)
-        payload_bytes = _urlsafe_decode(encoded_payload)
-        signature = _urlsafe_decode(encoded_signature)
-        expected_signature = hmac.new(
-            _login_device_signing_key(config),
-            encoded_payload.encode("ascii"),
-            sha256,
-        ).digest()
-        if not hmac.compare_digest(signature, expected_signature):
-            return None
-        payload = json.loads(payload_bytes)
-    except (ValueError, TypeError, UnicodeError, binascii.Error):
+    if not isinstance(token, str) or "." not in token:
         return None
 
-    if not isinstance(payload, dict):
+    encoded_payload, encoded_signature = token.split(".", 1)
+    try:
+        payload = verify_claims(
+            encoded_payload,
+            encoded_signature,
+            lambda: _login_device_signing_key(config),
+        )
+    except UnicodeError:
+        # Key material that cannot be encoded signs no token.
+        return None
+    if payload is None:
         return None
     if (
         type(payload.get("version")) is not int
@@ -459,7 +455,12 @@ def validate_login_device_token(
     if age_seconds < 0 or age_seconds > config.login_device_cookie_max_age_seconds:
         return None
 
-    return sha256(nonce.encode("utf-8")).hexdigest()
+    try:
+        nonce_bytes = nonce.encode("utf-8")
+    except UnicodeEncodeError:
+        # JSON text can carry a lone surrogate, which the issuer never writes.
+        return None
+    return sha256(nonce_bytes).hexdigest()
 
 
 def _login_device_signing_key(config: AuthConfig) -> bytes:
@@ -467,16 +468,6 @@ def _login_device_signing_key(config: AuthConfig) -> bytes:
     if not secret:
         raise RuntimeError("Login device cookies require configured authentication key material")
     return hmac.new(secret.encode("utf-8"), LOGIN_DEVICE_TOKEN_DOMAIN, sha256).digest()
-
-
-def _urlsafe_encode(value: bytes) -> str:
-    return base64.urlsafe_b64encode(value).rstrip(b"=").decode("ascii")
-
-
-def _urlsafe_decode(value: str) -> bytes:
-    encoded = value.encode("ascii")
-    padded = encoded + b"=" * (-len(encoded) % 4)
-    return base64.b64decode(padded, altchars=b"-_", validate=True)
 
 
 def _email_ip_bucket(
