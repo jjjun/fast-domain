@@ -1,17 +1,25 @@
 # Authentication Migration
 
+This guide records the one-time steps that an existing deployment takes when
+it upgrades across a change to `fast_domain.auth`. Each of the first three
+sections is a historical note: it names the date and the issue of its change,
+and a deployment that was set up after that date has nothing to do for it. The
+[Authentication Guide](./README.md) describes the current behavior.
+
 ## Removing Unsafe Compatibility Defaults
 
-This release removes the runtime JWT fallback secret and the default admin
+Historical note: this change landed on 2026-07-25 (fast-domain#269).
+
+The change removed the runtime JWT fallback secret and the default admin
 password. Configure `config.auth.secret_key` for HS* JWT algorithms, or
 `config.auth.private_key`, `config.auth.public_key`, and `config.auth.secret_key`
 for RS* algorithms. RS* still requires `secret_key` in every environment: it
 signs CSRF tokens, and the FastAPI Users manager base class requires it.
 
-Authentication now requires at least one enabled transport. Set
+Authentication requires at least one enabled transport. Set
 `config.auth.enable_bearer=True`, `config.auth.enable_cookie=True`, or both.
 
-The secure defaults changed:
+The change set these secure defaults:
 
 - `config.auth.cookie_secure=True`
 - `config.auth.allow_user_registration=False`
@@ -23,15 +31,20 @@ Local HTTP test or development setups that use cookies must set
 must configure `config.auth.default_admin_password` or pass an explicit
 password. `admin123` is rejected in every environment.
 
-AI MCP, task administration, and error-log tools now require working auth at
-application assembly. Disable the feature when authentication is intentionally
+The sensitive built-in HTTP features require working authentication at
+application assembly. They are listed under
+[Related Security Settings](../production.md#related-security-settings) in the
+Production Guide. Disable such a feature when authentication is intentionally
 unavailable.
 
 ## Removed Google Sign-In Fields
 
+Historical note: this change landed on 2026-09-05 (fast-domain#373).
+
 `google_enable`, `google_allow_signup`, `google_allow_signup_in_production`,
-and `google_signup_role` were removed from `AuthConfig`. Google sign-in is now
-mounted only from `config.auth.google_signup_profiles`.
+and `google_signup_role` were removed from `AuthConfig`. Google sign-in is
+mounted only from `config.auth.google_signup_profiles` and from the `google`
+field of a `TenantMount`.
 
 `AuthConfig` is a plain dataclass, so assigning a removed field in
 `config_hook.py` still succeeds and raises no error, but no Google route is
@@ -63,9 +76,12 @@ returns the same default-tenant profile. See the
 
 ## Reclaiming Legacy Google-Linked Accounts
 
-After deploying this release, run the CLI task to find unverified accounts
-that already have a Google link. The task covers every tenant by default and
-prints only per-tenant counts and user ids during its default dry run:
+Historical note: this change landed on 2026-10-08 (fast-domain#504).
+
+After upgrading across this change, run the CLI task once to find unverified
+accounts that already have a Google link. The task covers every tenant by
+default and prints only per-tenant counts and user ids during its default dry
+run:
 
 ```bash
 uv run invoke auth.reclaim-linked-unverified
@@ -87,10 +103,15 @@ Expect the counts to include accounts that operators created through
 accounts start unverified, so they qualify, and reclaiming them is intended:
 the admin-set password was never proof that the owner controls the email.
 
-## Schema Migrations
+## Schema Revisions With Upgrade Hazards
 
-These auth revisions chain in this order and are applied by the normal alembic
-upgrade of the project (see the [migrations guide](../migrations.md)).
+The normal alembic upgrade of the project applies every auth revision (see the
+[migrations guide](../migrations.md)). This section lists only the auth
+revisions that can stop an upgrade or a downgrade with an error, or that leave
+something for operators or signed-in users to do. The three revisions below
+follow one another directly, in this order. The later auth revision
+`ab3d5f7b9c10` only creates the `auth_user_capabilities` table and needs no
+operator action, so it has no entry here.
 
 ### `x8d0f2a4c6b9`: tenant column
 

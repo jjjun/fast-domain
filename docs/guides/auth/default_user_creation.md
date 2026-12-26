@@ -34,8 +34,9 @@ nonzero exit status and report their actual error.
 
 `config.auth.enable` must be `True`.
 
-For HS* JWT algorithms, `config.auth.secret_key` must contain at least 32 bytes
-to avoid PyJWT's `InsecureKeyLengthWarning`. Use a random value and keep it
+For HS* JWT algorithms, `config.auth.secret_key` must be at least 32 UTF-8
+bytes long. Auth validation rejects a shorter secret in every environment, so
+the task fails before it creates the account. Use a random value and keep it
 stable across restarts.
 
 ```python

@@ -90,7 +90,9 @@ login エンドポイントと cookie 名を切り替える必要があります
 
 fast-domain の auth cookie を付けたブラウザから状態変更リクエスト
 （`POST` / `PATCH` / `PUT` / `DELETE`）を送るときは、次の 2 つが必要です。
-auth cookie を持たないリクエストと `GET` などの safe method は対象外です。
+`GET` などの safe method は対象外です。auth cookie を持たないリクエストにも
+この 2 つは要りません。ただし login のリクエストは、auth cookie が無くても
+origin が検証されます（[login 時の origin 検証](#login-時の-origin-検証) を参照）。
 `Authorization` ヘッダーの有無は判定に影響しないため、cookie と Bearer token
 の両方を持つ client も CSRF token を送ってください。
 
@@ -140,6 +142,32 @@ async function apiFetch(path: string, init: RequestInit = {}) {
 Next.js API Route が Bearer token だけを付けて代理リクエストする BFF 構成では
 auth cookie が付かないため、この CSRF 判定の対象外です。
 
+### login 時の origin 検証
+
+server で cookie 認証と CSRF 保護の両方が有効なとき、`POST /auth/login` と
+Google sign-in の endpoint は、認証を行う前にリクエストの origin を検証します。
+この検証は、リクエストに auth cookie が付いているかどうかに関係なく行われます。
+
+- `Origin` か `Referer` が付いているリクエストは、その origin が信頼できる origin
+  でなければ拒否されます。信頼できる origin は、上の CSRF の説明と同じく
+  `config.auth.csrf_trusted_origins` に登録した origin で、未設定のときは API 自身の
+  origin だけです
+- `Sec-Fetch-Site: cross-site` が付いているリクエストは、信頼できる `Origin` か
+  `Referer` が付いていなければ拒否されます
+- `Origin`、`Referer`、`Sec-Fetch-Site: cross-site` のどれも付いていないリクエストは、
+  この検証を通過します。ブラウザ以外の client が送るリクエストがこれに当たります
+
+拒否されたときのレスポンスは `403` で、`detail` は `CSRF origin validation failed`
+です。このレスポンスは email と password を照合する前に返るので、失敗した login
+としては数えられません。
+
+BFF が login を代理するときに、ブラウザから受け取った `Origin` や `Referer` を
+fast-domain へ転送すると、そのリクエストはこの検証の対象になります。転送する場合は、
+その origin を `config.auth.csrf_trusted_origins` に登録してください。
+
+auth cookie が残っているブラウザから login し直すリクエストは、ほかの状態変更
+リクエストと同じ扱いになり、信頼できる origin に加えて `X-CSRF-Token` も必要です。
+
 ## Next.js 連携例
 
 ### Cookie 連携の選択肢
@@ -162,6 +190,22 @@ Next.js の cookie を持ち、Next.js API Route が fast-domain へ Bearer toke
 
 ### Login API Route
 
+`POST /auth/login` が login に失敗したときに返す主なレスポンスは、次のとおりです。
+BFF や client は status ごとに分岐し、すべてを認証情報の誤りとして扱わないでください。
+
+- `400`（`detail` は `LOGIN_BAD_CREDENTIALS`）: email か password が違うか、
+  アカウントが無効になっています。どれに当たるのかはレスポンスからは分かりません
+- `403`（`detail` は `CSRF origin validation failed`）: origin の検証で拒否されました
+  （[login 時の origin 検証](#login-時の-origin-検証) を参照）。auth cookie が残っている
+  ブラウザからの login では、`X-CSRF-Token` が無いか不正なときにも `403`
+  （`detail` は `CSRF token validation failed`）になります
+- `429`: login の rate limit に達しました。待ち時間の秒数が `Retry-After` ヘッダーと
+  body の `retry_after` に入ります
+  （[Login Rate Limit Handling](#login-rate-limit-handling) を参照）
+- `422`: form の内容が不正です（`username` や `password` が無いなど）
+- `404`: 接続先のマウントで password login が無効になっています
+  （server の `allow_password_login=False`）
+
 ```typescript
 // app/api/auth/login/route.ts
 import { NextRequest, NextResponse } from "next/server";
@@ -183,8 +227,38 @@ export async function POST(request: NextRequest) {
     body: formData,
   });
 
-  if (!response.ok) {
+  if (response.status === 400) {
+    // LOGIN_BAD_CREDENTIALS: email か password が違うか、アカウントが無効になっている
     return NextResponse.json({ error: "Invalid credentials" }, { status: 401 });
+  }
+
+  if (response.status === 403) {
+    // origin の検証で拒否された（detail は "CSRF origin validation failed"）
+    return NextResponse.json({ error: "Origin not allowed" }, { status: 403 });
+  }
+
+  if (response.status === 429) {
+    // rate limit に達した。status と待ち時間をそのまま client へ返す
+    const limited = await response.json().catch(() => ({}));
+    const retryAfter =
+      Number(response.headers.get("retry-after")) ||
+      (typeof limited.retry_after === "number" ? limited.retry_after : undefined);
+
+    return NextResponse.json(
+      {
+        error: limited.detail ?? "Too many login attempts. Please try again later.",
+        retry_after: retryAfter,
+      },
+      {
+        status: 429,
+        headers: retryAfter ? { "Retry-After": String(retryAfter) } : undefined,
+      },
+    );
+  }
+
+  if (!response.ok) {
+    // 上のどれにも当たらないレスポンス（422 や 404 など）
+    return NextResponse.json({ error: "Login failed" }, { status: 502 });
   }
 
   const data = await response.json();
@@ -218,27 +292,7 @@ Relevant upstream response fields:
 - header: `Retry-After`
 - JSON body: `detail`, `retry_after`
 
-Suggested BFF handling:
-
-```typescript
-if (response.status === 429) {
-  const data = await response.json().catch(() => ({}));
-  const retryAfter =
-    Number(response.headers.get("retry-after")) ||
-    (typeof data.retry_after === "number" ? data.retry_after : undefined);
-
-  return NextResponse.json(
-    {
-      error: data.detail ?? "Too many login attempts. Please try again later.",
-      retry_after: retryAfter,
-    },
-    {
-      status: 429,
-      headers: retryAfter ? { "Retry-After": String(retryAfter) } : undefined,
-    },
-  );
-}
-```
+The `429` branch of the Login API Route above is the suggested BFF handling.
 
 ### Current User API Route
 
@@ -390,4 +444,4 @@ export interface AdminUserUpdateRequest {
 - [Default User Creation](./default_user_creation.md)
 - [Testing Guide](../testing/README.md)
 
-Last updated: 2026-09-29
+Last updated: 2026-12-26

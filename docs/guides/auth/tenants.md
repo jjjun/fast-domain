@@ -34,6 +34,7 @@ mount, named by `config.auth.tenant` (default `"default"`) at
 - `config.auth.access_token_audience`
 - `config.auth.cookie_name`
 - `config.auth.csrf_cookie_name`
+- `config.auth.login_device_cookie_name`
 - `config.auth.default_user_role`
 - `config.auth.allow_user_registration` / `allow_user_registration_in_production`
 - `config.auth.allow_self_deletion`
@@ -68,6 +69,10 @@ def hook_config(config):
   tenant must never validate for another.
 - `cookie_name`: defaults to `f"{tenant}_access_token"`.
 - `csrf_cookie_name`: defaults to `f"{tenant}_csrf_token"`.
+- `login_device_cookie_name`: name of the device cookie that this mount's
+  password login issues for rate limiting (see
+  [Login Rate Limit Contract](./README.md#login-rate-limit-contract)). Defaults
+  to `f"{tenant}_login_device_cookie"`.
 - `default_user_role`: defaults to `config.auth.default_user_role`.
 - `google`: optional `GoogleSignupProfile` for a Google route on this mount.
   Its path defaults to `{base_path}/google`, its tenant defaults to the mount's
@@ -99,9 +104,11 @@ audience separation is the isolation mechanism, and keys stay shared.
 - tenant names are unique across the default mount and every `TenantMount`
 - `base_path` values are non-empty, unique, and none is a prefix of another
 - effective audiences are pairwise disjoint
-- effective `cookie_name` and `csrf_cookie_name` values share one namespace and
-  must all be unique — no effective `cookie_name` may equal any effective
-  `csrf_cookie_name`, including a mount's own pair
+- effective `cookie_name`, `csrf_cookie_name`, and `login_device_cookie_name`
+  values share one namespace and must all be unique — no two of them may be
+  equal, whether they belong to different mounts or to the same mount. The
+  login device cookie name is checked even when
+  `config.auth.login_device_cookie_enabled=False`
 - no mount sets `allow_self_deletion=True` while `config.auth.access_token_include_iat`
   is `False`, and every `self_deletion_max_token_age_seconds` is a positive integer
 
@@ -149,12 +156,13 @@ tenant as an explicit request parameter (`POST /auth/admin/users` requires
 `tenant` in the body; `GET /auth/admin/users` accepts an optional `tenant`
 query filter) rather than being mounted per tenant. `PUT` and `DELETE` on
 `/auth/admin/users/{user_id}/capabilities/{name}` accept an optional `tenant`
-query parameter. An invalid tenant returns `400 INVALID_TENANT`, a missing
-target user returns `404 USER_NOT_FOUND`, and a tenant that does not match the
-target user's tenant returns `409 CAPABILITY_TENANT_MISMATCH`. `DELETE` without
-`tenant` remains idempotent and returns `204` for any user id. `GET
-/auth/admin/users?capability=<name>` lists only users whose named capability is
-true. JWKS is mounted once, independent of any tenant mount.
+query parameter. On these two routes, an invalid capability name returns
+`400 INVALID_CAPABILITY_NAME`, an invalid tenant returns `400 INVALID_TENANT`,
+a missing target user returns `404 USER_NOT_FOUND`, and a tenant that does not
+match the target user's tenant returns `409 CAPABILITY_TENANT_MISMATCH`.
+`DELETE` without `tenant` remains idempotent and returns `204` for any user id.
+`GET /auth/admin/users?capability=<name>` lists only users whose named
+capability is true. JWKS is mounted once, independent of any tenant mount.
 
 ## Admin Scope
 

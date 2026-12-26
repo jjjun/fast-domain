@@ -53,6 +53,25 @@ revoke the access token. `POST /auth/logout-all` requires authentication,
 rotates the user's `token_version`, and revokes every outstanding token for
 that user across all devices, including the token used to call it.
 
+`POST /auth/login` takes a form body with `username` (the email address) and
+`password`. The route code and the checks in front of it produce these failure
+responses:
+
+- `400 LOGIN_BAD_CREDENTIALS` for an unknown email, a wrong password, an
+  inactive account, or a stored password hash in an unsupported format. The
+  response does not say which of these applied.
+- `403` with the detail `CSRF origin validation failed` when the origin check
+  on login rejects the request. When the request already carries an auth
+  cookie, the full CSRF flow applies as well: `403` with
+  `CSRF origin validation failed` without a trusted `Origin` or `Referer`, or
+  `403` with `CSRF token validation failed` without a valid `X-CSRF-Token`. See
+  [CSRF Protection](#csrf-protection-for-cookie-authentication).
+- `429` with a `Retry-After` header when a login rate limit is reached. See
+  [Login Rate Limit Contract](#login-rate-limit-contract).
+- `422` for a malformed form body.
+- `404` when the mount sets `allow_password_login=False`, because the route is
+  not mounted. See [Password Login Opt-Out](#password-login-opt-out).
+
 `GET /auth/admin/users` accepts `limit` (default 100, max 1000), `offset`
 (default 0), the optional `tenant` filter described under
 [Tenants](#tenants). `DELETE /auth/admin/users/{user_id}` returns `204` with no
@@ -72,6 +91,13 @@ the same row; repeated `DELETE` requests return `204`. `DELETE` without a
 `tenant` remains idempotent and returns `204` for any user id. Add
 `capability=<name>` to `GET /auth/admin/users` to return only users whose value
 for that capability is true.
+
+A capability name is a lowercase slug of 1 to 64 characters from `a-z`, `0-9`,
+`_`, and `-`. `PUT` and `DELETE` return `400 INVALID_CAPABILITY_NAME` for any
+other `{name}`, before they look up the user. The `capability` filter of
+`GET /auth/admin/users` returns `400 INVALID_CAPABILITY_NAME` in the same way,
+except that an empty value or a value longer than 64 characters fails query
+validation with `422`.
 
 ### Account Deletion
 
@@ -130,8 +156,8 @@ token's age is measured from `iat`, not from its expiry.
 
 Profile fields currently exposed by user responses:
 
-- `display_name`: required public display name
-- `avatar_url`: optional profile image URL
+- `display_name`: required public display name, 1 to 100 characters
+- `avatar_url`: optional profile image URL, max 500 characters
 - `bio`: optional public self-introduction, max 1000 characters
 
 `GET /auth/me` and the admin user responses additionally return `id`, `email`,
@@ -210,9 +236,10 @@ The admin API is a platform API rather than a tenant API:
   sign-in, have its owner sign in with Google instead of the initial password;
   restore password login afterwards with `reset_user_password()` if it is still
   needed.
-- `PATCH /auth/admin/users/{user_id}` does not accept `tenant`; sending it is
-  a `422`. Tenant is immutable on an account — moving an account between
-  tenants means creating a new account in the target tenant.
+- `PATCH /auth/admin/users/{user_id}` rejects every field that its request
+  schema `AdminUserUpdate` does not define with a `422`. It therefore does not
+  accept `tenant`. Tenant is immutable on an account — moving an account
+  between tenants means creating a new account in the target tenant.
 - `GET /auth/admin/users` accepts an optional `tenant` query filter; omitted
   returns users from every tenant.
 - `role` remains privilege *within* a tenant. `admin` is a platform-level role
@@ -337,19 +364,23 @@ Relevant settings:
 
 Unsafe requests are subject to this browser CSRF flow whenever the auth cookie is
 present, requiring a trusted `Origin` or `Referer` and a signed double-submit
-`X-CSRF-Token`; requests with no auth cookie are exempt. The `Authorization` header
-has no bearing on this decision, so a client holding both an auth cookie and a
-bearer token must still send the CSRF token.
+`X-CSRF-Token`; requests with no auth cookie are exempt from it. A request that
+fails the flow gets `403` with the detail `CSRF origin validation failed` or
+`CSRF token validation failed`. The `Authorization` header has no bearing on
+this decision, so a client holding both an auth cookie and a bearer token must
+still send the CSRF token.
 
 Password and Google login endpoints also validate the browser origin before
-authentication when cookie auth and CSRF protection are enabled. A present
-`Origin` or `Referer` must be trusted; `Sec-Fetch-Site: cross-site` is rejected
-when the origin is absent or untrusted. Requests with no `Origin`, `Referer`, or
-cross-site fetch signal remain available to non-browser clients. This check runs
-before password or Google identity verification and does not record a failed
-login. The check is attached to the password and Google sign-in route factories,
-so routes mounted under custom prefixes or paths stay protected. Configured
-tenant login mounts use the same route factories.
+authentication when cookie auth and CSRF protection are enabled, whether or not
+the request carries an auth cookie. A present `Origin` or `Referer` must be
+trusted; `Sec-Fetch-Site: cross-site` is rejected when the origin is absent or
+untrusted. Requests with no `Origin`, `Referer`, or cross-site fetch signal
+remain available to non-browser clients. A rejected request gets `403` with the
+detail `CSRF origin validation failed`. This check runs before password or
+Google identity verification and does not record a failed login. The check is
+attached to the password and Google sign-in route factories, so routes mounted
+under custom prefixes or paths stay protected. Configured tenant login mounts
+use the same route factories.
 
 The login response includes `csrf_token` and the same token in the
 `X-CSRF-Token` response header. Send it in that header for the next unsafe
@@ -357,10 +388,12 @@ request. Each unsafe cookie request that passes the CSRF check returns a
 replacement token in the response header, including when the endpoint responds
 with a `4xx`, and updates the `csrf_token` cookie. The cookie is host-only, so a
 page on another origin cannot read it; a cross-origin client can bootstrap or
-refresh its token with `GET /auth/csrf` while authenticated by cookie. Cookie
-logout also requires a token, but does not return a replacement because it
-clears the auth cookie. When cookie auth is enabled, `configure_middleware()`
-exposes `X-CSRF-Token` to credentialed cross-origin clients.
+refresh its token with `GET /auth/csrf` while authenticated by cookie. A
+`GET /auth/csrf` request that is authenticated by a bearer token and carries no
+auth cookie gets `400`. Cookie logout also requires a token, but does not
+return a replacement because it clears the auth cookie. When cookie auth is
+enabled, `configure_middleware()` exposes `X-CSRF-Token` to credentialed
+cross-origin clients.
 
 Configure browser origins explicitly. An empty list permits only the API's own
 origin, which is safe for same-origin applications but does not authorize a
@@ -379,12 +412,14 @@ trusted reverse proxy that removes client-supplied `Forwarded`,
 In production, the security check warns when this option is enabled. The proxy
 must replace these headers, not append client-supplied values.
 
-`config.auth.csrf_enabled` (default `True`) is read only by
-`CookieCSRFMiddleware`. Setting it to `False` stops the middleware from
-requiring a trusted origin and token on unsafe cookie requests; login and
-`GET /auth/csrf` still return tokens. Leave it on for any deployment that
-accepts auth cookies from browsers.
-Production startup rejects this setting when cookie authentication is enabled.
+`config.auth.csrf_enabled` (default `True`) controls two checks. Setting it to
+`False` stops `CookieCSRFMiddleware` from requiring a trusted origin and token
+on unsafe cookie requests, and it also turns off the origin check on the
+password and Google login endpoints (`validate_cookie_login_origin` in
+`fast_domain.auth.csrf`). Login and `GET /auth/csrf` still return tokens. Leave
+it on for any deployment that accepts auth cookies from browsers.
+Production startup rejects `csrf_enabled=False` when cookie authentication is
+enabled.
 
 `CookieCSRFMiddleware` runs before dependency resolution, so it cannot know
 which mount will authenticate the request. It first resolves the mount from the
@@ -455,7 +490,10 @@ password resets, inactive users, or role changes after token issuance. Use
 Server-side validation (any request that reaches `read_token()`, including
 `/auth/me`) detects account deletion, logout-all, and password resets: the
 `token_version` claim check above fails closed once the row is deleted or its
-version is rotated, independent of `exp`.
+version is rotated, independent of `exp`. `read_token()` verifies the
+signature, the expiry, the audience, and a configured issuer before it looks
+up the user, so a malformed, expired, wrong-audience, or wrong-issuer token is
+rejected without a user lookup.
 
 ## Login Rate Limit Contract
 
@@ -542,8 +580,12 @@ sign-in remains IP-limited and does not use the device cookie.
 When a limit is reached, `POST /auth/login` returns HTTP `429` with:
 
 - `Retry-After` response header
-- JSON body field `retry_after`
+- JSON body field `retry_after`, the same number of seconds as the header
 - generic `detail` from `config.auth.login_rate_limit_detail`
+
+The `detail` text is the same whichever limit was reached. Keep a custom
+`login_rate_limit_detail` generic, so that the response does not say whether an
+email address is registered.
 
 Example:
 
@@ -653,13 +695,18 @@ with `FastAPI` should call `register_rate_limit_exception_handler(app)`.
 
 Public registration is unlimited by default. Set
 `config.auth.registration_rate_limit_enabled=True` to limit every mounted
-`POST {base_path}/register` by client IP. The default is 5 registrations per
-3600 seconds. The client IP is resolved as for login: `request.client.host`
-as resolved by uvicorn's `FORWARDED_ALLOW_IPS`, unless
-`login_rate_limit_trust_forwarded_for` makes fast-domain trust the first
-`X-Forwarded-For` value from every peer; leave that flag off unless the server
-does not resolve proxy headers itself. Production startup warns when
-registration is enabled without its rate limit.
+`POST {base_path}/register` by client IP.
+`config.auth.registration_rate_limit_limit` (default `5`) is the number of
+registration requests one client IP may send in one window, and
+`config.auth.registration_rate_limit_window_seconds` (default `3600`) is the
+length of the window. Startup validation rejects a value of zero or less for
+either setting while the limit is enabled. A request over the limit gets the
+`429` response of `rate_limit_dependency()` described above. The client IP is
+resolved as for login: `request.client.host` as resolved by uvicorn's
+`FORWARDED_ALLOW_IPS`, unless `login_rate_limit_trust_forwarded_for` makes
+fast-domain trust the first `X-Forwarded-For` value from every peer; leave that
+flag off unless the server does not resolve proxy headers itself. Production
+startup warns when registration is enabled without its rate limit.
 
 The production security check reports
 `registration rate limit is enabled for public registration` and fails when
@@ -815,7 +862,9 @@ These detail strings are stable constants that consumers may branch on.
 
 Google sign-in reserves an attempt in the shared client-IP counter before it
 verifies the credential, exactly as password login does, and a failed sign-in
-keeps it counted. A successful Google sign-in returns its own reservation but
+keeps it counted. A `503 GOOGLE_JWKS_UNAVAILABLE` response is the exception: it
+returns the reservation, so an outage of the Google key endpoint is not counted
+as a failed attempt. A successful Google sign-in returns its own reservation but
 does not clear that broad counter; successful password login clears its narrow
 email+IP counter. When a browser-facing BFF
 calls this endpoint, it must forward a sanitized client address from a trusted
@@ -1090,14 +1139,17 @@ manager base class (see `config.auth.secret_key` above) can be produced the same
 `fast_domain.auth.ops.resolve_or_create_token_secret(data_path, env_var=...)`:
 it prefers the given environment variable when set, then an existing
 `<data_path>/secrets/auth/token-secret.key`, then generates and persists a new
-one with mode `0600` on POSIX. Under HS* algorithms this secret also signs JWTs,
-so changing it invalidates existing access tokens and requires users to log in
-again. Under RS* algorithms, JWTs use the private key, so changing this secret
-does not invalidate them. The helper strips the stored value when it reads the
-file. If you are replacing a hand-rolled implementation, confirm the existing
-`token-secret.key` has no trailing newline or whitespace first, since resolving
-the same file differently can change the CSRF secret and, under HS*, invalidate
-existing JWTs.
+one with mode `0600` on POSIX. Pass `create=False` to look the secret up
+without side effects: the helper then creates no directory and no file, and
+returns `None` when neither the environment variable nor a non-empty
+`token-secret.key` provides a value. Under HS* algorithms this secret also
+signs JWTs, so changing it invalidates existing access tokens and requires
+users to log in again. Under RS* algorithms, JWTs use the private key, so
+changing this secret does not invalidate them. The helper strips the stored
+value when it reads the file. If you are replacing a hand-rolled
+implementation, confirm the existing `token-secret.key` has no trailing newline
+or whitespace first, since resolving the same file differently can change the
+CSRF secret and, under HS*, invalidate existing JWTs.
 
 The builtin security check `auth key files`
 (`fast_domain.security_check.checks.auth.check_auth_key_files`, included in
@@ -1191,8 +1243,10 @@ Shared `/media/assets/*` routes accept tokens and cookies from every configured 
 ## Production Safety Checks
 
 When `config.exec_env` is `prod` or `production` and `config.auth.enable=True`,
-fast-domain now fails fast for unsafe auth defaults. Validation runs once, at
-startup in `configure_auth()`; it does not re-run on every request.
+fast-domain fails fast for unsafe auth defaults. Validation runs at
+startup: `create_app()` runs it through `config.validate_http_security()`, and
+`configure_auth()` runs it when the auth router is built. It does not re-run on
+every request.
 
 Required production settings:
 
@@ -1407,8 +1461,10 @@ from fast_domain.auth.dependencies import (
 )
 ```
 
-The `fast_domain.auth` package root intentionally avoids re-exporting runtime
-dependencies to reduce circular import risk.
+The `fast_domain.auth` package root re-exports only `is_tenant_member`, and
+imports it from `fast_domain.auth.dependencies` on first access rather than at
+package import. It re-exports no other runtime dependency, to reduce circular
+import risk.
 
 `UserCreate` is the FastAPI Users manager input schema, used by the register
 and admin routes. The main fast-domain admin and profile APIs use
