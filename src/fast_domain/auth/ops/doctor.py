@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import urllib.error
 import urllib.request
-from dataclasses import dataclass
 from typing import Any
 
 from jwt import PyJWTError
@@ -18,13 +17,7 @@ from fast_domain.auth.jwt import (
 )
 from fast_domain.auth.normalization import normalize_role
 from fast_domain.auth.ops.keys import default_auth_key_dir, default_auth_key_id
-
-
-@dataclass(frozen=True)
-class Diagnostic:
-    level: str
-    name: str
-    message: str
+from fast_domain.cli.formatting import Diagnostic
 
 
 def run_auth_doctor(
@@ -190,10 +183,6 @@ def run_auth_doctor(
         diagnostics.append(_check_online_jwks(base_url, auth.jwks_path, timeout_seconds))
 
     return diagnostics
-
-
-def format_diagnostics(diagnostics: list[Diagnostic]) -> list[str]:
-    return [f"[{item.level}] {item.name}: {item.message}" for item in diagnostics]
 
 
 def _add(diagnostics: list[Diagnostic], level: str, name: str, message: str) -> None:

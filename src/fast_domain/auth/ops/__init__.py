@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fast_domain.auth.ops.doctor import Diagnostic, format_diagnostics, run_auth_doctor
+from fast_domain.auth.ops.doctor import Diagnostic, run_auth_doctor
 from fast_domain.auth.ops.keys import (
     KeyPairResult,
     apply_rs256_key_files,
@@ -43,7 +43,6 @@ __all__ = [
     "default_auth_key_id",
     "default_auth_package_name",
     "default_key_paths",
-    "format_diagnostics",
     "format_hook_config_call_snippet",
     "format_hook_config_snippet",
     "format_status_lines",

@@ -1,6 +1,8 @@
-from types import SimpleNamespace
+import subprocess
+import sys
 
 from fast_domain.cli.formatting import (
+    Diagnostic,
     format_diagnostic_line,
     format_diagnostic_lines,
     format_level,
@@ -93,7 +95,7 @@ def test_format_level_colors_known_levels():
 
 def test_format_diagnostic_lines_color_only_level():
     diagnostics = [
-        SimpleNamespace(level="warn", name="secret_key", message="not configured"),
+        Diagnostic(level="warn", name="secret_key", message="not configured"),
     ]
 
     lines = format_diagnostic_lines(diagnostics, color=True)
@@ -106,3 +108,26 @@ def test_format_diagnostic_line_without_color():
         format_diagnostic_line("hint", "generate", "run command", color=False)
         == "[hint] generate: run command"
     )
+
+
+def test_import_does_not_load_auth_ai_or_extra_packages():
+    script = (
+        "import sys\n"
+        "import fast_domain.cli.formatting\n"
+        "loaded = sorted(\n"
+        "    name for name in sys.modules\n"
+        "    if name in ('fast_domain.auth', 'fast_domain.ai')\n"
+        "    or name.startswith(('fast_domain.auth.', 'fast_domain.ai.'))\n"
+        "    or name.split('.')[0] in ('jwt', 'fastapi_users', 'mcp')\n"
+        ")\n"
+        "assert not loaded, loaded\n"
+    )
+
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode == 0, result.stderr

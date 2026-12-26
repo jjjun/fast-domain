@@ -13,7 +13,7 @@ from fast_domain.ai.config import (
 )
 from fast_domain.ai.ops.doctor.common import DoctorRun, join_paths
 from fast_domain.ai.principal import DEFAULT_MOUNT_NAME
-from fast_domain.auth.ops.doctor import Diagnostic
+from fast_domain.cli.formatting import Diagnostic
 
 
 def find_mount(config: Any, name: str) -> McpMount | None:

@@ -53,7 +53,7 @@ from fast_domain.ai.ops.doctor.idp import (
 )
 from fast_domain.ai.ops.doctor.server import check_base_url
 from fast_domain.ai.principal import DEFAULT_MOUNT_NAME
-from fast_domain.auth.ops.doctor import Diagnostic
+from fast_domain.cli.formatting import Diagnostic
 from fast_domain.egress.config import EGRESS_PROFILE_AUTH
 from fast_domain.egress.httpx_client import build_routed_httpx_client
 

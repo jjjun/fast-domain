@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import os
 import sys
-from typing import Any, TextIO
+from dataclasses import dataclass
+from typing import TextIO
 
 RESET = "\033[0m"
 LEVEL_COLORS = {
@@ -13,6 +14,14 @@ LEVEL_COLORS = {
     "fail": "\033[31m",
     "hint": "\033[36m",
 }
+
+
+# One result line of a doctor command (``auth.doctor``, ``ai.doctor``).
+@dataclass(frozen=True)
+class Diagnostic:
+    level: str
+    name: str
+    message: str
 
 
 def should_use_color(stream: TextIO | None = None, *, color: bool | None = None) -> bool:
@@ -50,7 +59,7 @@ def format_diagnostic_line(
 
 
 def format_diagnostic_lines(
-    diagnostics: list[Any],
+    diagnostics: list[Diagnostic],
     *,
     color: bool = False,
 ) -> list[str]:

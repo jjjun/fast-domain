@@ -22,7 +22,6 @@ from fast_domain.auth.ops import (
     default_auth_key_id,
     default_auth_package_name,
     default_key_paths,
-    format_diagnostics,
     format_hook_config_call_snippet,
     format_hook_config_snippet,
     format_status_lines,
@@ -31,6 +30,7 @@ from fast_domain.auth.ops import (
     resolve_or_create_token_secret,
     run_auth_doctor,
 )
+from fast_domain.cli.formatting import format_diagnostic_lines
 
 
 def _config(**auth_overrides):
@@ -151,7 +151,7 @@ def test_doctor_reports_missing_rs256_keys_and_jwks():
     )
 
     diagnostics = run_auth_doctor(config)
-    formatted = "\n".join(format_diagnostics(diagnostics))
+    formatted = "\n".join(format_diagnostic_lines(diagnostics))
 
     assert "[fail] private_key" in formatted
     assert "[fail] public_key" in formatted
@@ -174,7 +174,7 @@ def test_doctor_checks_expected_issuer_and_audience():
         expected_issuer="mine-api",
         expected_audience="mine-dashboard",
     )
-    formatted = "\n".join(format_diagnostics(diagnostics))
+    formatted = "\n".join(format_diagnostic_lines(diagnostics))
 
     assert "[ok] issuer" in formatted
     assert "[ok] audience" in formatted
@@ -184,7 +184,7 @@ def test_doctor_reports_expected_issuer_mismatch():
     config = _config(access_token_issuer="other-api")
 
     diagnostics = run_auth_doctor(config, expected_issuer="mine-api")
-    formatted = "\n".join(format_diagnostics(diagnostics))
+    formatted = "\n".join(format_diagnostic_lines(diagnostics))
 
     assert "[fail] issuer" in formatted
     assert "expected mine-api" in formatted
@@ -200,7 +200,7 @@ def test_doctor_reports_production_cookie_failure():
     config.exec_env = "production"
 
     diagnostics = run_auth_doctor(config)
-    formatted = "\n".join(format_diagnostics(diagnostics))
+    formatted = "\n".join(format_diagnostic_lines(diagnostics))
 
     assert "[fail] cookie_secure" in formatted
 
@@ -221,7 +221,7 @@ def test_doctor_reports_google_signup_profile_role_and_production_opt_in():
     config.exec_env = "production"
 
     diagnostics = run_auth_doctor(config)
-    formatted = "\n".join(format_diagnostics(diagnostics))
+    formatted = "\n".join(format_diagnostic_lines(diagnostics))
 
     assert "[warn] google_signup_mount /product/auth/google: Google account signup is enabled" in formatted
     assert "effective role visitor" in formatted
@@ -241,7 +241,7 @@ def test_doctor_enumerates_google_signup_profiles():
     )
 
     diagnostics = run_auth_doctor(config)
-    formatted = "\n".join(format_diagnostics(diagnostics))
+    formatted = "\n".join(format_diagnostic_lines(diagnostics))
 
     assert "[warn] google_signup_mount /product/auth/google" in formatted
     assert "effective role product-user" in formatted
@@ -252,7 +252,7 @@ def test_doctor_fails_for_dev_hs256_missing_secret_and_suggests_rs256():
     config = _config(algorithm="HS256", secret_key=None)
 
     diagnostics = run_auth_doctor(config)
-    formatted = "\n".join(format_diagnostics(diagnostics))
+    formatted = "\n".join(format_diagnostic_lines(diagnostics))
 
     assert "[warn] hs_algorithm" in formatted
     assert "RS256/JWKS is recommended" in formatted
@@ -265,12 +265,21 @@ def test_doctor_reports_configured_hs256_secret_but_still_recommends_rs256():
     config = _config(algorithm="HS256", secret_key="dev-secret")
 
     diagnostics = run_auth_doctor(config)
-    formatted = "\n".join(format_diagnostics(diagnostics))
+    formatted = "\n".join(format_diagnostic_lines(diagnostics))
 
     assert "[warn] hs_algorithm" in formatted
     assert "[ok] secret_key" in formatted
     assert "project-specific secret_key is configured" in formatted
     assert "[hint] generate_rs256_keypair" in formatted
+
+
+def test_diagnostic_is_the_class_that_the_cli_package_defines():
+    from fast_domain.auth import ops
+    from fast_domain.auth.ops import doctor
+    from fast_domain.cli import formatting
+
+    assert ops.Diagnostic is formatting.Diagnostic
+    assert doctor.Diagnostic is formatting.Diagnostic
 
 
 def test_generate_rs256_keypair_writes_files_without_printing_private_material(tmp_path, capsys):
