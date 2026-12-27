@@ -264,28 +264,14 @@ def register_invoke_task_crons(
             "cron executions have no explicit ARQ timeout",
         )
 
-        try:
-            parameters = normalize_scheduled_task_parameters(
-                task_obj,
-                arq_cron,
-                "arq_cron",
-            )
-        except InvalidTaskExecutionParametersError as exc:
-            failure = _schedule_discovery_failure(
-                task_name,
-                task_obj,
-                "arq_cron",
-                exc,
-            )
-            if config.discovery_strict:
-                failures.append(failure)
-            else:
-                logger.error(
-                    "Skipping arq_cron registration for task %s: %s",
-                    task_name,
-                    exc,
-                    extra={"schedule_discovery_failure": failure.to_dict()},
-                )
+        parameters = _normalize_schedule_parameters(
+            task_name,
+            task_obj,
+            arq_cron,
+            "arq_cron",
+            failures,
+        )
+        if parameters is None:
             continue
         registry.cron(
             create_invoke_cron_task(
@@ -301,8 +287,7 @@ def register_invoke_task_crons(
             max_tries=_resolve_scheduled_arq_option(arq_cron, arq_job, "max_tries"),
             invoke_task_name=task_name,
         )
-    if discovery_failures is None and config.discovery_strict:
-        raise_discovery_failures(failures)
+    _raise_own_schedule_failures(discovery_failures, failures)
 
 
 def _schedule_discovery_failure(
@@ -317,6 +302,65 @@ def _schedule_discovery_failure(
         exception_type=type(error).__name__,
         message=f"{schedule_name} registration for task '{task_name}' failed: {error}",
     )
+
+
+def _normalize_schedule_parameters(
+    task_name: str,
+    task_obj: Task,
+    schedule_metadata: Any,
+    schedule_name: str,
+    failures: list[DiscoveryFailure],
+) -> dict[str, Any] | None:
+    """Return the validated parameters of a schedule, or ``None`` to skip the task.
+
+    ``schedule_metadata`` is the task's ``arq_cron`` or ``arq_random`` value and
+    ``schedule_name`` the name of that attribute. Invalid metadata is appended
+    to ``failures`` in strict discovery and logged as an error otherwise. Valid
+    parameters are always a dict, which is empty when the schedule declares
+    none.
+    """
+    try:
+        return normalize_scheduled_task_parameters(
+            task_obj,
+            schedule_metadata,
+            schedule_name,
+        )
+    except InvalidTaskExecutionParametersError as exc:
+        failure = _schedule_discovery_failure(
+            task_name,
+            task_obj,
+            schedule_name,
+            exc,
+        )
+        if config.discovery_strict:
+            failures.append(failure)
+        else:
+            logger.error(
+                # The schedule name is fixed text of the message; the task
+                # name and the error are its only arguments.
+                f"Skipping {schedule_name} registration for task %s: %s",
+                task_name,
+                exc,
+                extra={"schedule_discovery_failure": failure.to_dict()},
+                # Report the registering function, not this helper, as the
+                # origin of the record.
+                stacklevel=2,
+            )
+        return None
+
+
+def _raise_own_schedule_failures(
+    discovery_failures: list[DiscoveryFailure] | None,
+    failures: list[DiscoveryFailure],
+) -> None:
+    """End a registration pass: raise ``failures`` in strict discovery.
+
+    ``discovery_failures`` is the list passed to the registering function, if
+    any. Whoever passed one raises the failures itself, so this raises only
+    when it is ``None``.
+    """
+    if discovery_failures is None and config.discovery_strict:
+        raise_discovery_failures(failures)
 
 
 def _resolve_scheduled_arq_option(
@@ -443,28 +487,14 @@ def register_invoke_task_random(
             "arq_random executions do not take a timeout",
         )
 
-        try:
-            parameters = normalize_scheduled_task_parameters(
-                task_obj,
-                arq_random,
-                "arq_random",
-            )
-        except InvalidTaskExecutionParametersError as exc:
-            failure = _schedule_discovery_failure(
-                task_name,
-                task_obj,
-                "arq_random",
-                exc,
-            )
-            if config.discovery_strict:
-                failures.append(failure)
-            else:
-                logger.error(
-                    "Skipping arq_random registration for task %s: %s",
-                    task_name,
-                    exc,
-                    extra={"schedule_discovery_failure": failure.to_dict()},
-                )
+        parameters = _normalize_schedule_parameters(
+            task_name,
+            task_obj,
+            arq_random,
+            "arq_random",
+            failures,
+        )
+        if parameters is None:
             continue
         registry.job(
             create_invoke_random_task(task_name, task_obj),
@@ -485,8 +515,7 @@ def register_invoke_task_random(
             minute=minute,
             invoke_task_name=task_name,
         )
-    if discovery_failures is None and config.discovery_strict:
-        raise_discovery_failures(failures)
+    _raise_own_schedule_failures(discovery_failures, failures)
 
 
 def resolve_invoke_tasks(

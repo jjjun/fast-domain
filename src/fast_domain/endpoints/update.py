@@ -11,7 +11,7 @@ from fast_domain.dependencies import (
     _UseModelAllowlist,
     update_model_fields,
 )
-from fast_domain.exceptions import ValidationError, is_unique_violation
+from fast_domain.exceptions import ValidationError
 
 from .base import (
     _call_pre_save_validator,
@@ -19,9 +19,10 @@ from .base import (
     _call_with_optional_result,
     _call_with_optional_result_async,
     _decorate_endpoint,
-    _duplicate_error_detail,
     _fetch_model_by_lookup,
     _fetch_model_by_lookup_async,
+    _handle_integrity_error,
+    _handle_integrity_error_async,
     _run_write_operation_async,
     _run_write_operation_sync,
 )
@@ -90,28 +91,6 @@ def update_endpoint(
 
             await _call_pre_save_validator_async(pre_save_validator, model, model_update, repo)
 
-        def _handle_integrity_error(session: Any, repo: Any, exc: IntegrityError) -> None:
-            if not is_unique_violation(exc):
-                return
-            session.rollback()
-            raise HTTPException(
-                status_code=400,
-                detail=_duplicate_error_detail(repo, unique_fields),
-            ) from exc
-
-        async def _handle_integrity_error_async(
-            session: Any,
-            repo: Any,
-            exc: IntegrityError,
-        ) -> None:
-            if not is_unique_violation(exc):
-                return
-            await session.rollback()
-            raise HTTPException(
-                status_code=400,
-                detail=_duplicate_error_detail(repo, unique_fields),
-            ) from exc
-
         async def _perform_update_async(original_sig, args, kwargs, session, repo_holder):
             param_names = list(original_sig.parameters.keys())
             repo, model = await _fetch_model_by_lookup_async(
@@ -125,7 +104,9 @@ def update_endpoint(
                 await repo.save(model)
                 await session.flush()
             except IntegrityError as exc:
-                await _handle_integrity_error_async(session, repo, exc)
+                await _handle_integrity_error_async(
+                    session, repo, exc, unique_fields
+                )
                 raise
 
             result = {"item": model.to_dict(), "_model": model}
@@ -146,7 +127,7 @@ def update_endpoint(
                 repo.save(model)
                 session.flush()
             except IntegrityError as exc:
-                _handle_integrity_error(session, repo, exc)
+                _handle_integrity_error(session, repo, exc, unique_fields)
                 raise
 
             result = {"item": model.to_dict(), "_model": model}
@@ -168,7 +149,9 @@ def update_endpoint(
                 )
 
             async def integrity_error_handler(session_ctx, exc):
-                await _handle_integrity_error_async(session_ctx, repo_holder["repo"], exc)
+                await _handle_integrity_error_async(
+                    session_ctx, repo_holder["repo"], exc, unique_fields
+                )
 
             return await _run_write_operation_async(
                 session,
@@ -190,7 +173,9 @@ def update_endpoint(
                 )
 
             def integrity_error_handler(session_ctx, exc):
-                _handle_integrity_error(session_ctx, repo_holder["repo"], exc)
+                _handle_integrity_error(
+                    session_ctx, repo_holder["repo"], exc, unique_fields
+                )
 
             return _run_write_operation_sync(
                 session,

@@ -13,11 +13,15 @@ from repom.database import (
 from repom.repositories import create_repository_instance
 from sqlalchemy.exc import IntegrityError
 
+from fast_domain.exceptions import is_unique_violation
+
 __all__ = [
     "_decorate_endpoint",
     "_hide_parameter_from_signature",
     "_run_write_operation_sync",
     "_run_write_operation_async",
+    "_handle_integrity_error",
+    "_handle_integrity_error_async",
     "_call_pre_save_validator",
     "_call_pre_save_validator_async",
     "_call_with_optional_result",
@@ -62,6 +66,43 @@ def _duplicate_error_detail(repo: Any, unique_fields: list[str] | None = None) -
         field_name = unique_fields[0]
         return f"{repo.model.__name__} with this {field_name} already exists"
     return f"Duplicate {repo.model.__name__.lower()} detected"
+
+
+def _handle_integrity_error(
+    session: Any,
+    repo: Any,
+    exc: IntegrityError,
+    unique_fields: list[str] | None,
+) -> None:
+    """Answer a unique-constraint violation with a 400 response.
+
+    The session is rolled back before the detail text is built from ``repo``
+    and ``unique_fields``. Any other ``IntegrityError`` is left alone: the
+    function returns and the caller re-raises it.
+    """
+    if not is_unique_violation(exc):
+        return
+    session.rollback()
+    raise HTTPException(
+        status_code=400,
+        detail=_duplicate_error_detail(repo, unique_fields),
+    ) from exc
+
+
+async def _handle_integrity_error_async(
+    session: Any,
+    repo: Any,
+    exc: IntegrityError,
+    unique_fields: list[str] | None,
+) -> None:
+    """Async version of ``_handle_integrity_error``; awaits the rollback."""
+    if not is_unique_violation(exc):
+        return
+    await session.rollback()
+    raise HTTPException(
+        status_code=400,
+        detail=_duplicate_error_detail(repo, unique_fields),
+    ) from exc
 
 
 def _call_pre_save_validator(validator: Callable[..., Any] | None, *args: Any) -> None:

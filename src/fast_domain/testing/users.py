@@ -217,18 +217,11 @@ def _register_through_mount(
     return register_response.json()
 
 
-def _insert_user_directly(
-    client: TestClient,
-    *,
-    email: str,
-    password: str,
-    role: Optional[str],
-    tenant: str,
-    display_name: str,
-    avatar_url: Optional[str],
-    bio: Optional[str],
-) -> dict[str, Any]:
-    """Create a user directly in the DB, bypassing the register endpoint."""
+def _insert_user_directly(client: TestClient, **user_values: Any) -> dict[str, Any]:
+    """Create a user directly in the DB, bypassing the register endpoint.
+
+    ``user_values`` are the keyword arguments of ``_build_test_user``.
+    """
     from anyio import run as run_async
     from repom.database import get_async_db_session
 
@@ -242,15 +235,7 @@ def _insert_user_directly(
         session_gen = async_override()
         session = await anext(session_gen)
         try:
-            user = _build_test_user(
-                email=email,
-                password=password,
-                role=role,
-                tenant=tenant,
-                display_name=display_name,
-                avatar_url=avatar_url,
-                bio=bio,
-            )
+            user = _build_test_user(**user_values)
             session.add(user)
             await session.commit()
             await session.refresh(user)
@@ -264,27 +249,12 @@ def _insert_user_directly(
     return run_async(_create_custom_role_user)
 
 
-def _insert_user_directly_sync(
-    session: Session,
-    *,
-    email: str,
-    password: str,
-    role: Optional[str],
-    tenant: str,
-    display_name: str,
-    avatar_url: Optional[str],
-    bio: Optional[str],
-) -> dict[str, Any]:
-    """Create a user directly through a supplied synchronous DB session."""
-    user = _build_test_user(
-        email=email,
-        password=password,
-        role=role,
-        tenant=tenant,
-        display_name=display_name,
-        avatar_url=avatar_url,
-        bio=bio,
-    )
+def _insert_user_directly_sync(session: Session, **user_values: Any) -> dict[str, Any]:
+    """Create a user directly through a supplied synchronous DB session.
+
+    ``user_values`` are the keyword arguments of ``_build_test_user``.
+    """
+    user = _build_test_user(**user_values)
     session.add(user)
     session.commit()
     session.refresh(user)
@@ -356,6 +326,63 @@ def _login_through_mount(
 
     return login_response.json()
 
+
+def _add_db_test_users(
+    session: Session | AsyncSession,
+    function_name: str,
+    *,
+    count: int,
+    role: str,
+    password: str,
+    email_prefix: str,
+    email_domain: str,
+    tenant: Optional[str],
+) -> list:
+    """Build the users of ``create_db_test_users()`` and its sync version, and add them.
+
+    Each user is added to ``session`` as soon as it is built. ``add`` does no
+    I/O on either session class, so both functions share this part; the caller
+    commits and refreshes. ``function_name`` is the public function that the
+    ``ImportError`` text names.
+    """
+    try:
+        from fast_domain.auth.manager import get_password_helper
+        from fast_domain.auth.models import User
+    except ImportError as exc:
+        raise ImportError(
+            f"fast_domain.auth is required to use {function_name}(). "
+            "Make sure authentication is enabled in your project."
+        ) from exc
+
+    from fast_domain.auth.normalization import normalize_email, normalize_tenant
+
+    if tenant is None:
+        from fast_domain.config import config
+
+        resolved_tenant = normalize_tenant(config.auth.tenant)
+    else:
+        resolved_tenant = normalize_tenant(tenant)
+
+    password_helper = get_password_helper()
+    users = []
+
+    for i in range(1, count + 1):
+        user = User(
+            email=normalize_email(f"{email_prefix}{i}@{email_domain}"),
+            hashed_password=password_helper.hash(password),
+            is_active=True,
+            is_superuser=False,
+            is_verified=True,
+            role=role,
+            tenant=resolved_tenant,
+            display_name=f"{email_prefix}{i}",
+            avatar_url=None,
+            bio=None,
+        )
+        session.add(user)
+        users.append(user)
+
+    return users
 
 
 async def create_db_test_users(
@@ -435,42 +462,16 @@ async def create_db_test_users(
         - create_test_user_with_role: API 経由のユーザー登録とログイン
         - authenticated_request: 認証付きリクエストの実行
     """
-    try:
-        from fast_domain.auth.manager import get_password_helper
-        from fast_domain.auth.models import User
-    except ImportError as exc:
-        raise ImportError(
-            "fast_domain.auth is required to use create_db_test_users(). "
-            "Make sure authentication is enabled in your project."
-        ) from exc
-
-    from fast_domain.auth.normalization import normalize_email, normalize_tenant
-
-    if tenant is None:
-        from fast_domain.config import config
-
-        resolved_tenant = normalize_tenant(config.auth.tenant)
-    else:
-        resolved_tenant = normalize_tenant(tenant)
-
-    password_helper = get_password_helper()
-    users = []
-
-    for i in range(1, count + 1):
-        user = User(
-            email=normalize_email(f"{email_prefix}{i}@{email_domain}"),
-            hashed_password=password_helper.hash(password),
-            is_active=True,
-            is_superuser=False,
-            is_verified=True,
-            role=role,
-            tenant=resolved_tenant,
-            display_name=f"{email_prefix}{i}",
-            avatar_url=None,
-            bio=None,
-        )
-        session.add(user)
-        users.append(user)
+    users = _add_db_test_users(
+        session,
+        "create_db_test_users",
+        count=count,
+        role=role,
+        password=password,
+        email_prefix=email_prefix,
+        email_domain=email_domain,
+        tenant=tenant,
+    )
 
     # DBに保存
     await session.commit()
@@ -557,42 +558,16 @@ def create_db_test_users_sync(
         - create_db_test_users: Async 版（認証ルートでログインするユーザー用）
         - create_test_user_with_role: API 経由のユーザー登録とログイン
     """
-    try:
-        from fast_domain.auth.manager import get_password_helper
-        from fast_domain.auth.models import User
-    except ImportError as exc:
-        raise ImportError(
-            "fast_domain.auth is required to use create_db_test_users_sync(). "
-            "Make sure authentication is enabled in your project."
-        ) from exc
-
-    from fast_domain.auth.normalization import normalize_email, normalize_tenant
-
-    if tenant is None:
-        from fast_domain.config import config
-
-        resolved_tenant = normalize_tenant(config.auth.tenant)
-    else:
-        resolved_tenant = normalize_tenant(tenant)
-
-    password_helper = get_password_helper()
-    users = []
-
-    for i in range(1, count + 1):
-        user = User(
-            email=normalize_email(f"{email_prefix}{i}@{email_domain}"),
-            hashed_password=password_helper.hash(password),
-            is_active=True,
-            is_superuser=False,
-            is_verified=True,
-            role=role,
-            tenant=resolved_tenant,
-            display_name=f"{email_prefix}{i}",
-            avatar_url=None,
-            bio=None,
-        )
-        session.add(user)
-        users.append(user)
+    users = _add_db_test_users(
+        session,
+        "create_db_test_users_sync",
+        count=count,
+        role=role,
+        password=password,
+        email_prefix=email_prefix,
+        email_domain=email_domain,
+        tenant=tenant,
+    )
 
     # DBに保存（同期版）
     session.commit()

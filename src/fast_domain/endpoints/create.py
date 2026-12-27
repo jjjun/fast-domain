@@ -8,15 +8,14 @@ from sqlalchemy import inspect as sqlalchemy_inspect
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapper
 
-from fast_domain.exceptions import is_unique_violation
-
 from .base import (
     _call_pre_save_validator,
     _call_pre_save_validator_async,
     _call_with_optional_result,
     _call_with_optional_result_async,
     _decorate_endpoint,
-    _duplicate_error_detail,
+    _handle_integrity_error,
+    _handle_integrity_error_async,
     _run_write_operation_async,
     _run_write_operation_sync,
 )
@@ -61,24 +60,6 @@ def create_endpoint(
 
             return payload
 
-        def _handle_integrity_error(session, repo, exc):
-            if not is_unique_violation(exc):
-                return
-            session.rollback()
-            raise HTTPException(
-                status_code=400,
-                detail=_duplicate_error_detail(repo, unique_fields),
-            ) from exc
-
-        async def _handle_integrity_error_async(session, repo, exc):
-            if not is_unique_violation(exc):
-                return
-            await session.rollback()
-            raise HTTPException(
-                status_code=400,
-                detail=_duplicate_error_detail(repo, unique_fields),
-            ) from exc
-
         async def _perform_create_async(repo, payload, session):
             await _call_pre_save_validator_async(pre_save_validator, payload, repo)
             try:
@@ -88,7 +69,9 @@ def create_endpoint(
                     "_model": item,
                 }
             except IntegrityError as exc:
-                await _handle_integrity_error_async(session, repo, exc)
+                await _handle_integrity_error_async(
+                    session, repo, exc, unique_fields
+                )
                 raise
 
         def _perform_create(repo, payload, session):
@@ -100,7 +83,7 @@ def create_endpoint(
                     "_model": item,
                 }
             except IntegrityError as exc:
-                _handle_integrity_error(session, repo, exc)
+                _handle_integrity_error(session, repo, exc, unique_fields)
                 raise
 
         async def async_handler(original_sig, args, kwargs):
@@ -114,7 +97,9 @@ def create_endpoint(
                 return await _perform_create_async(repo, payload, session_ctx)
 
             async def integrity_error_handler(session_ctx, exc):
-                await _handle_integrity_error_async(session_ctx, repo_holder["repo"], exc)
+                await _handle_integrity_error_async(
+                    session_ctx, repo_holder["repo"], exc, unique_fields
+                )
 
             result = await _run_write_operation_async(
                 session,
@@ -143,7 +128,9 @@ def create_endpoint(
                 return _perform_create(repo, payload, session_ctx)
 
             def integrity_error_handler(session_ctx, exc):
-                _handle_integrity_error(session_ctx, repo_holder["repo"], exc)
+                _handle_integrity_error(
+                    session_ctx, repo_holder["repo"], exc, unique_fields
+                )
 
             result = _run_write_operation_sync(
                 session,
