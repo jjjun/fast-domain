@@ -235,7 +235,7 @@ route/task/model の inventory を作らないでください。
 
 - 性質: asset 管理 API と media read API の権限を分け、public/authenticated/admin visibility を確認する。tenant token は自動的に admin にならない。
 - 対象面: asset CRUD/tag/download/thumbnail/screenshot、media endpoints、tenant auth mounts。
-- 根拠: `docs/guides/assets/README.md`、`docs/guides/assets/api_and_lifecycle.md`、`src/fast_domain/assets/api/`、`src/fast_domain/assets/services/asset_media_access.py`、`tests/integration_tests/assets/test_asset_auth_routes.py`、`tests/integration_tests/assets/test_asset_media_routes.py`、`tests/integration_tests/assets/test_asset_media_routes_tenant_mounts.py`。
+- 根拠: `docs/guides/assets/README.md`、`docs/guides/assets/api_and_lifecycle.md`、`src/fast_domain/assets/api/`、`src/fast_domain/assets/services/asset_media_access.py`、`tests/integration_tests/assets/test_asset_auth_routes.py`、`tests/integration_tests/assets/test_asset_image_subresource_routes.py`、`tests/integration_tests/assets/test_asset_media_routes.py`、`tests/integration_tests/assets/test_asset_media_routes_tenant_mounts.py`。
 - 確認方法: visibility ごとに anonymous、regular user、admin、別 tenant のCookie/Bearerを比較する。response が storage path を公開しないことも見る。
 - 結果: `未確認` / 証拠: —
 
@@ -527,3 +527,8 @@ not state that those dependencies were security-audited.
 
 - path を解決して upload root の中にあることを確かめる処理は `src/fast_domain/files/paths.py` の `resolve_within_root` にあり、`FileConfig.resolve_storage_path` (`src/fast_domain/files/config.py`)、asset file の上書き保存 (`src/fast_domain/assets/services/storage_helpers.py`)、purge (`src/fast_domain/assets/services/asset_purge_service.py`) が使います。YouTube download の file 削除 (`src/fast_domain/assets/services/youtube_download_cleanup.py`) と media route (`src/fast_domain/assets/api/media.py`) は、それぞれの確認をそのまま持っています。そのため、`FILE-01` の根拠に `tests/unit_tests/test_file_paths.py` を、`ASSET-02` の根拠にこの module を追加しました。
 - 追記だけで、`FILE-01` と `ASSET-02` のレビューは行っていません (結果は `未確認` のままです)。
+
+### 2026-12-27 — thumbnail と screenshot の値を 1 か所で定義する (ASSET-01)
+
+- YouTube thumbnail と link screenshot の upload、delete、media 配信で違う値 (asset type、detail の属性名、列名、404 の文面、上限を決める設定名、upload group、file 名) は、`src/fast_domain/assets/services/asset_image_subresource_service.py` の `ImageSubresourceSpec` の 2 つの instance にあります。upload と delete の route (`src/fast_domain/assets/api/links.py`、`src/fast_domain/assets/api/youtube.py`) と media route (`src/fast_domain/assets/api/media.py`) は、この instance を受け取ります。upload と delete の 4 つの route について、admin 権限、拒否の応答、保存される値を確かめる `tests/integration_tests/assets/test_asset_image_subresource_routes.py` を、`ASSET-01` の根拠に追加しました。
+- 追記だけで、`ASSET-01` のレビューは行っていません (結果は `未確認` のままです)。

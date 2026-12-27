@@ -347,6 +347,274 @@ async def test_mutable_media_returns_updated_bytes_after_overwrite(
     assert updated_response.content == b"updated screenshot with a different size"
 
 
+# Route suffix of an image subresource -> 404 detail when no image is stored.
+_IMAGE_SUBRESOURCE_ROUTES = {
+    "/thumbnail": "Thumbnail not found",
+    "/screenshot": "Screenshot not found",
+}
+_IMAGE_SUBRESOURCE_SUFFIXES = list(_IMAGE_SUBRESOURCE_ROUTES)
+
+
+async def _create_image_subresource_owner(
+    async_db_test,
+    suffix: str,
+    *,
+    visibility: AssetVisibility = AssetVisibility.PUBLIC,
+    storage_path: str | None,
+    deleted_at: datetime | None = None,
+) -> int:
+    """Store the asset type that ``suffix`` serves, with ``storage_path`` as its image."""
+    asset_fields = {"visibility": visibility, "deleted_at": deleted_at}
+    if suffix == "/thumbnail":
+        youtube = await persist_youtube_asset(
+            async_db_test,
+            asset_fields=asset_fields,
+            youtube_fields={"thumbnail_url": "", "thumbnail_storage_path": storage_path},
+        )
+        return youtube.asset_item_id
+    link = await persist_link_asset(
+        async_db_test,
+        asset_fields=asset_fields,
+        link_fields={"screenshot_storage_path": storage_path},
+    )
+    return link.asset_item_id
+
+
+@pytest.mark.parametrize("suffix", _IMAGE_SUBRESOURCE_SUFFIXES)
+@pytest.mark.parametrize(
+    ("file_name", "image_format", "content_type"),
+    [
+        pytest.param("picture.png", "PNG", "image/png", id="png"),
+        pytest.param("picture.jpg", "JPEG", "image/jpeg", id="jpeg"),
+    ],
+)
+async def test_image_subresource_is_served_with_the_media_headers(
+    assets_auth_client,
+    configure_upload_dirs,
+    async_db_test,
+    suffix,
+    file_name,
+    image_format,
+    content_type,
+):
+    image = image_bytes(image_format)
+    stored_path = f"assets/probe/{file_name}"
+    file_path = configure_upload_dirs / stored_path
+    file_path.parent.mkdir(parents=True)
+    file_path.write_bytes(image)
+    item_id = await _create_image_subresource_owner(
+        async_db_test, suffix, storage_path=stored_path
+    )
+    client = assets_auth_client
+    client.cookies.clear()
+
+    response = client.get(f"/media/assets/{item_id}{suffix}")
+
+    assert response.status_code == 200
+    assert response.content == image
+    assert response.headers["content-type"] == content_type
+    assert response.headers["content-length"] == str(len(image))
+    assert response.headers["cache-control"] == "public, max-age=3600"
+    assert response.headers["vary"] == "Origin, Cookie"
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["etag"]
+    assert response.headers["last-modified"]
+    assert "content-disposition" not in response.headers
+
+
+@pytest.mark.parametrize("suffix", _IMAGE_SUBRESOURCE_SUFFIXES)
+async def test_image_subresource_asks_signed_in_callers_to_revalidate(
+    assets_auth_client,
+    configure_upload_dirs,
+    async_db_test,
+    monkeypatch,
+    suffix,
+):
+    monkeypatch.setattr(
+        fast_domain_config.assets,
+        "authenticated_media_cache_control",
+        "private, max-age=3600",
+    )
+    stored_path = _write_probe_file(configure_upload_dirs, "assets/probe/picture.png")
+    item_id = await _create_image_subresource_owner(
+        async_db_test,
+        suffix,
+        visibility=AssetVisibility.AUTHENTICATED,
+        storage_path=stored_path,
+    )
+    client = assets_auth_client
+    client.cookies.clear()
+    headers = await _bearer_headers(async_db_test, role="user")
+
+    response = client.get(f"/media/assets/{item_id}{suffix}", headers=headers)
+
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "private, no-cache"
+
+
+@pytest.mark.parametrize("suffix", _IMAGE_SUBRESOURCE_SUFFIXES)
+async def test_image_subresource_answers_a_matching_conditional_request_with_304(
+    assets_auth_client,
+    configure_upload_dirs,
+    async_db_test,
+    suffix,
+):
+    stored_path = _write_probe_file(configure_upload_dirs, "assets/probe/picture.png")
+    item_id = await _create_image_subresource_owner(
+        async_db_test, suffix, storage_path=stored_path
+    )
+    client = assets_auth_client
+    client.cookies.clear()
+    url = f"/media/assets/{item_id}{suffix}"
+    initial_response = client.get(url)
+
+    matching_response = client.get(
+        url, headers={"If-None-Match": initial_response.headers["etag"]}
+    )
+    modified_since_response = client.get(
+        url, headers={"If-Modified-Since": initial_response.headers["last-modified"]}
+    )
+
+    assert initial_response.status_code == 200
+    assert matching_response.status_code == 304
+    assert matching_response.content == b""
+    for header in (
+        "cache-control",
+        "vary",
+        "etag",
+        "last-modified",
+        "x-content-type-options",
+    ):
+        assert matching_response.headers[header] == initial_response.headers[header]
+    assert modified_since_response.status_code == 304
+    assert modified_since_response.content == b""
+
+
+@pytest.mark.parametrize("suffix", _IMAGE_SUBRESOURCE_SUFFIXES)
+@pytest.mark.parametrize(
+    "stored_path",
+    [
+        pytest.param(None, id="nothing-stored"),
+        pytest.param("", id="empty-path"),
+    ],
+)
+async def test_image_subresource_reports_that_no_image_is_stored(
+    assets_auth_client,
+    configure_upload_dirs,
+    async_db_test,
+    suffix,
+    stored_path,
+):
+    item_id = await _create_image_subresource_owner(
+        async_db_test, suffix, storage_path=stored_path
+    )
+    client = assets_auth_client
+    client.cookies.clear()
+
+    response = client.get(f"/media/assets/{item_id}{suffix}")
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": _IMAGE_SUBRESOURCE_ROUTES[suffix]}
+
+
+@pytest.mark.parametrize("suffix", _IMAGE_SUBRESOURCE_SUFFIXES)
+@pytest.mark.parametrize(
+    ("stored_path", "status_code", "detail"),
+    [
+        pytest.param("assets/probe/missing.png", 404, "File not found", id="missing-file"),
+        pytest.param("assets/probe", 404, "File not found", id="directory"),
+        pytest.param("../outside.png", 403, "Access denied", id="outside-the-root"),
+        pytest.param(
+            "../missing.png", 403, "Access denied", id="outside-the-root-missing-file"
+        ),
+    ],
+)
+async def test_image_subresource_refuses_a_stored_path_that_it_cannot_serve(
+    assets_auth_client,
+    configure_upload_dirs,
+    async_db_test,
+    suffix,
+    stored_path,
+    status_code,
+    detail,
+):
+    _write_probe_file(configure_upload_dirs, "assets/probe/picture.png")
+    (configure_upload_dirs.parent / "outside.png").write_bytes(b"outside")
+    item_id = await _create_image_subresource_owner(
+        async_db_test, suffix, storage_path=stored_path
+    )
+    client = assets_auth_client
+    client.cookies.clear()
+
+    response = client.get(f"/media/assets/{item_id}{suffix}")
+
+    assert response.status_code == status_code
+    assert response.json() == {"detail": detail}
+
+
+@pytest.mark.parametrize("suffix", _IMAGE_SUBRESOURCE_SUFFIXES)
+@pytest.mark.parametrize(
+    ("stored_path", "status_code_once_signed_in"),
+    [
+        pytest.param(None, 404, id="nothing-stored"),
+        pytest.param("assets/probe/missing.png", 404, id="missing-file"),
+        pytest.param("../outside.png", 403, id="outside-the-root"),
+    ],
+)
+async def test_image_subresource_checks_visibility_before_the_stored_path(
+    assets_auth_client,
+    configure_upload_dirs,
+    async_db_test,
+    suffix,
+    stored_path,
+    status_code_once_signed_in,
+):
+    (configure_upload_dirs.parent / "outside.png").write_bytes(b"outside")
+    item_id = await _create_image_subresource_owner(
+        async_db_test,
+        suffix,
+        visibility=AssetVisibility.AUTHENTICATED,
+        storage_path=stored_path,
+    )
+    client = assets_auth_client
+    client.cookies.clear()
+    url = f"/media/assets/{item_id}{suffix}"
+
+    anonymous_response = client.get(url)
+    signed_in_response = client.get(
+        url, headers=await _bearer_headers(async_db_test, role="user")
+    )
+
+    assert anonymous_response.status_code == 401
+    assert signed_in_response.status_code == status_code_once_signed_in
+
+
+@pytest.mark.parametrize("suffix", _IMAGE_SUBRESOURCE_SUFFIXES)
+async def test_image_subresource_reports_a_missing_or_soft_deleted_asset(
+    assets_auth_client,
+    configure_upload_dirs,
+    async_db_test,
+    suffix,
+):
+    stored_path = _write_probe_file(configure_upload_dirs, "assets/probe/picture.png")
+    deleted_id = await _create_image_subresource_owner(
+        async_db_test,
+        suffix,
+        storage_path=stored_path,
+        deleted_at=datetime.now(timezone.utc),
+    )
+    client = assets_auth_client
+    client.cookies.clear()
+
+    deleted_response = client.get(f"/media/assets/{deleted_id}{suffix}")
+    missing_response = client.get(f"/media/assets/{deleted_id + 1000}{suffix}")
+
+    assert deleted_response.status_code == 404
+    assert deleted_response.json() == {"detail": "Asset not found"}
+    assert missing_response.status_code == 404
+    assert missing_response.json() == {"detail": "Asset not found"}
+
+
 async def test_youtube_thumbnail_reupload_keeps_live_jpeg_served(
     assets_api_client,
     configure_upload_dirs,

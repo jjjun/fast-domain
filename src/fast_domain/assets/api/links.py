@@ -1,5 +1,3 @@
-from uuid import uuid4
-
 from fastapi import APIRouter, Depends, File, UploadFile
 from repom.database import get_async_db_session
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -9,14 +7,14 @@ from fast_domain.assets.api.common import (
     delete_image_subresource,
     upload_image_subresource,
 )
-from fast_domain.assets.models.asset_item import AssetType
-from fast_domain.assets.models.asset_item_link import ScreenshotSyncStatus
 from fast_domain.assets.schemas.asset_item import (
     AssetItemLinkCreate,
     AssetItemLinkCreateResponse,
 )
+from fast_domain.assets.services.asset_image_subresource_service import (
+    LINK_SCREENSHOT,
+)
 from fast_domain.auth.dependencies import get_current_user_with_role
-from fast_domain.config import config as fast_domain_config
 
 router = APIRouter(
     prefix="/assets",
@@ -56,19 +54,7 @@ async def upload_link_screenshot(
         item_id=item_id,
         file=file,
         session=session,
-        expected_type=AssetType.LINK,
-        detail_attr="link",
-        not_found_detail="Link asset not found",
-        storage_path_attr="screenshot_storage_path",
-        status_attr="screenshot_sync_status",
-        synced_at_attr="screenshot_synced_at",
-        manual_status_value=ScreenshotSyncStatus.MANUAL,
-        allowed_formats=fast_domain_config.assets.screenshot_allowed_formats,
-        max_size=fast_domain_config.assets.screenshot_max_size_bytes,
-        group="link",
-        filename_factory=lambda _link, ext: (
-            f"link_screenshot_{item_id}_{uuid4().hex}{ext}"
-        ),
+        spec=LINK_SCREENSHOT,
     )
 
 
@@ -80,11 +66,5 @@ async def delete_link_screenshot(
     return await delete_image_subresource(
         item_id=item_id,
         session=session,
-        expected_type=AssetType.LINK,
-        detail_attr="link",
-        not_found_detail="Link asset not found",
-        storage_path_attr="screenshot_storage_path",
-        status_attr="screenshot_sync_status",
-        synced_at_attr="screenshot_synced_at",
-        none_status_value=ScreenshotSyncStatus.NONE,
+        spec=LINK_SCREENSHOT,
     )

@@ -13,6 +13,11 @@ from fast_domain.assets.api.common import (
     raise_http_from_service_exception,
 )
 from fast_domain.assets.models.asset_item import AssetType, AssetVisibility
+from fast_domain.assets.services.asset_image_subresource_service import (
+    LINK_SCREENSHOT,
+    YOUTUBE_THUMBNAIL,
+    ImageSubresourceSpec,
+)
 from fast_domain.assets.services.asset_item_service import AssetItemService
 from fast_domain.assets.services.asset_media_access import ensure_asset_media_access
 from fast_domain.assets.services.youtube_download_cleanup import (
@@ -189,6 +194,32 @@ async def serve_asset_media(
     )
 
 
+async def _serve_image_subresource(
+    *,
+    item_id: int,
+    request: Request,
+    spec: ImageSubresourceSpec,
+    current_user: User | None,
+    session: AsyncSession,
+) -> Response:
+    asset, detail = await _get_readable_typed_asset(
+        item_id=item_id,
+        session=session,
+        current_user=current_user,
+        expected_type=spec.expected_type,
+        detail_attr=spec.detail_attr,
+    )
+    storage_path = getattr(detail, spec.storage_path_attr)
+    if not storage_path:
+        raise HTTPException(status_code=404, detail=spec.media_not_found_detail)
+    return _asset_file_response(
+        request=request,
+        path=_resolve_and_validate_file_path(storage_path),
+        visibility=asset.visibility,
+        immutable=False,
+    )
+
+
 @router.get("/assets/{item_id}/thumbnail")
 async def serve_asset_thumbnail(
     item_id: int,
@@ -197,20 +228,12 @@ async def serve_asset_thumbnail(
     session: AsyncSession = Depends(get_async_db_session),
 ) -> Response:
     """Serve a YouTube asset's thumbnail image."""
-    asset, youtube = await _get_readable_typed_asset(
+    return await _serve_image_subresource(
         item_id=item_id,
-        session=session,
-        current_user=current_user,
-        expected_type=AssetType.YOUTUBE,
-        detail_attr="youtube",
-    )
-    if not youtube.thumbnail_storage_path:
-        raise HTTPException(status_code=404, detail="Thumbnail not found")
-    return _asset_file_response(
         request=request,
-        path=_resolve_and_validate_file_path(youtube.thumbnail_storage_path),
-        visibility=asset.visibility,
-        immutable=False,
+        spec=YOUTUBE_THUMBNAIL,
+        current_user=current_user,
+        session=session,
     )
 
 
@@ -302,18 +325,10 @@ async def serve_asset_screenshot(
     session: AsyncSession = Depends(get_async_db_session),
 ) -> Response:
     """Serve a Link asset's screenshot image."""
-    asset, link = await _get_readable_typed_asset(
+    return await _serve_image_subresource(
         item_id=item_id,
-        session=session,
-        current_user=current_user,
-        expected_type=AssetType.LINK,
-        detail_attr="link",
-    )
-    if not link.screenshot_storage_path:
-        raise HTTPException(status_code=404, detail="Screenshot not found")
-    return _asset_file_response(
         request=request,
-        path=_resolve_and_validate_file_path(link.screenshot_storage_path),
-        visibility=asset.visibility,
-        immutable=False,
+        spec=LINK_SCREENSHOT,
+        current_user=current_user,
+        session=session,
     )
