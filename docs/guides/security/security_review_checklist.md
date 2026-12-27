@@ -227,7 +227,7 @@ route/task/model の inventory を作らないでください。
 
 - 性質: upload は認可、streaming size cap、extension/MIME/header validation を通り、group と保存・削除 path は configured root 内に留まる。
 - 対象面: `/files/upload`、asset upload、storage helper、cleanup。
-- 根拠: `docs/guides/files/README.md`、`docs/guides/assets/README.md`、`src/fast_domain/files/`、`src/fast_domain/assets/services/`、`tests/integration_tests/test_file_upload_routes.py`、`tests/unit_tests/assets/test_storage_helpers.py`。
+- 根拠: `docs/guides/files/README.md`、`docs/guides/assets/README.md`、`src/fast_domain/files/`、`src/fast_domain/assets/services/`、`tests/integration_tests/test_file_upload_routes.py`、`tests/unit_tests/test_file_paths.py`、`tests/unit_tests/assets/test_storage_helpers.py`。
 - 確認方法: anonymous/non-admin/admin、oversize、extension/MIME/header mismatch、traversal、absolute path、partial upload cleanup を確認する。
 - 結果: `未確認` / 証拠: —
 
@@ -243,7 +243,7 @@ route/task/model の inventory を作らないでください。
 
 - 性質: soft-delete、restore、purge、download deletion が正しい authorization と target ownership の下で実行され、外部 path や別 asset の file を消さない。
 - 対象面: purge service/task、restore、manual asset_ids、cleanup registry。
-- 根拠: `docs/guides/assets/api_and_lifecycle.md`、`src/fast_domain/assets/cleanup.py`、`src/fast_domain/assets/services/`、`src/fast_domain/assets/tasks/`、`tests/integration_tests/assets/test_asset_purge_service.py`、`tests/integration_tests/assets/test_asset_purge_task.py`。
+- 根拠: `docs/guides/assets/api_and_lifecycle.md`、`src/fast_domain/assets/cleanup.py`、`src/fast_domain/assets/services/`、`src/fast_domain/assets/tasks/`、`src/fast_domain/files/paths.py`、`tests/integration_tests/assets/test_asset_purge_service.py`、`tests/integration_tests/assets/test_asset_purge_task.py`。
 - 確認方法: wrong owner/path、missing/deleted asset、explicit IDs、relation cleanup、purge option と file ownership を追う。task API/worker から誰が実行できるかも確認する。
 - 結果: `未確認` / 証拠: —
 
@@ -522,3 +522,8 @@ not state that those dependencies were security-audited.
 
 - CSRF token と login device token の署名と検証は `src/fast_domain/auth/_signed_token.py` の `sign_claims` と `verify_claims` にあり、`src/fast_domain/auth/csrf.py` と `src/fast_domain/auth/rate_limit.py` の両方が使います。そのため、この 2 つの file を根拠に挙げている `AUTH-02` と `AUTH-04` の根拠に、この module と `tests/unit_tests/test_auth_token_vectors.py` を追加しました。
 - 追記だけで、`AUTH-02` と `AUTH-04` のレビューは行っていません (結果は `未確認` のままです)。
+
+### 2026-12-27 — 保存 path を upload root の中に留める規則を置く module (FILE-01、ASSET-02)
+
+- path を解決して upload root の中にあることを確かめる処理は `src/fast_domain/files/paths.py` の `resolve_within_root` にあり、`FileConfig.resolve_storage_path` (`src/fast_domain/files/config.py`)、asset file の上書き保存 (`src/fast_domain/assets/services/storage_helpers.py`)、purge (`src/fast_domain/assets/services/asset_purge_service.py`) が使います。YouTube download の file 削除 (`src/fast_domain/assets/services/youtube_download_cleanup.py`) と media route (`src/fast_domain/assets/api/media.py`) は、それぞれの確認をそのまま持っています。そのため、`FILE-01` の根拠に `tests/unit_tests/test_file_paths.py` を、`ASSET-02` の根拠にこの module を追加しました。
+- 追記だけで、`FILE-01` と `ASSET-02` のレビューは行っていません (結果は `未確認` のままです)。

@@ -636,6 +636,39 @@ async def test_youtube_download_service_deletes_downloaded_media(
     assert youtube.download_arq_job_id is None
 
 
+async def test_youtube_download_service_delete_keeps_files_outside_the_upload_root(
+    db_test,
+    configure_upload_dirs,
+):
+    configure_upload_dirs.mkdir(parents=True, exist_ok=True)
+    outside_path = configure_upload_dirs.parent / "outside.mp4"
+    outside_path.write_bytes(b"outside")
+    sibling_path = configure_upload_dirs.parent / "uploads2" / "sibling.mp4"
+    sibling_path.parent.mkdir()
+    sibling_path.write_bytes(b"sibling")
+
+    youtube = await _persist_download_youtube_asset(
+        db_test,
+        download_requested=True,
+        download_status=YoutubeDownloadStatus.DOWNLOADED,
+    )
+    youtube.download_storage_path = "../outside.mp4"
+    youtube.download_audio_storage_path = str(outside_path)
+    youtube.download_video_storage_path = "../uploads2/sibling.mp4"
+    db_test.commit()
+
+    service = YoutubeDownloadService(session=db_test)
+    result = service.delete_download(youtube.asset_item_id)
+
+    db_test.refresh(youtube)
+    assert result.status == "deleted"
+    assert result.file_deleted is False
+    assert outside_path.read_bytes() == b"outside"
+    assert sibling_path.read_bytes() == b"sibling"
+    assert youtube.download_storage_path is None
+    assert youtube.download_status == YoutubeDownloadStatus.NONE
+
+
 async def test_youtube_download_service_delete_is_idempotent_when_file_missing(
     db_test,
     configure_upload_dirs,

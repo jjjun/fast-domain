@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 
@@ -12,6 +13,14 @@ from fast_domain.assets.models.asset_item_youtube import (
 from fast_domain.assets.services.asset_create_service import AssetCreateService
 from fast_domain.assets.services.asset_purge_service import AssetPurgeService
 from tests.fixtures.assets import make_test_asset_item
+from tests.fixtures.upload_tree import (
+    STORED_PATHS_OF_THE_INSIDE_FILE,
+    STORED_PATHS_OUTSIDE_THE_ROOT,
+    WINDOWS_ONLY,
+    build_upload_tree,
+    link_directory,
+    link_file,
+)
 
 
 def test_list_candidate_ids_respects_retention_window(db_test, tmp_path):
@@ -107,6 +116,182 @@ def test_purge_asset_is_idempotent_when_record_or_file_is_missing(db_test, tmp_p
 
 
 
+
+
+def _purge_image_stored_at(db_test, upload_root, storage_path: str):
+    asset = make_test_asset_item(
+        title="stored",
+        type=AssetType.IMAGE,
+        storage_path=storage_path,
+        size_bytes=6,
+    )
+    db_test.add(asset)
+    db_test.flush()
+    db_test.add(AssetItemImageModel(asset_item_id=asset.id, width=100, height=100))
+    asset.deleted_at = datetime.now(timezone.utc) - timedelta(days=5)
+    db_test.commit()
+
+    service = AssetPurgeService(db_test, retention_days=3, upload_root=upload_root)
+    return service.purge_asset(asset.id)
+
+
+@pytest.mark.parametrize("stored_path", STORED_PATHS_OF_THE_INSIDE_FILE)
+def test_purge_asset_deletes_only_the_file_inside_the_upload_root(
+    db_test, tmp_path, stored_path
+):
+    tree = build_upload_tree(tmp_path)
+    before = tree.files()
+
+    result = _purge_image_stored_at(db_test, tree.root, stored_path(tree))
+
+    assert result.status == "purged"
+    assert result.file_deleted is True
+    before.pop("uploads/assets/youtube/inside.mp4")
+    assert tree.files() == before
+
+
+@pytest.mark.parametrize("stored_path", STORED_PATHS_OUTSIDE_THE_ROOT)
+def test_purge_asset_deletes_no_file_for_a_path_outside_the_upload_root(
+    db_test, tmp_path, stored_path
+):
+    tree = build_upload_tree(tmp_path)
+    before = tree.files()
+
+    result = _purge_image_stored_at(db_test, tree.root, stored_path(tree))
+
+    assert result.status == "purged"
+    assert result.file_deleted is False
+    assert tree.files() == before
+
+
+def test_purge_asset_deletes_no_file_through_a_directory_link_that_leaves_the_upload_root(
+    db_test, tmp_path
+):
+    tree = build_upload_tree(tmp_path)
+    link_directory(tree.outside_directory, tree.root / "assets" / "linked")
+    before = tree.files()
+
+    result = _purge_image_stored_at(db_test, tree.root, "assets/linked/secret.mp4")
+
+    assert result.status == "purged"
+    assert result.file_deleted is False
+    assert tree.files() == before
+    assert (tree.root / "assets" / "linked" / "secret.mp4").exists()
+
+
+def test_purge_asset_deletes_no_file_through_a_file_symlink_that_leaves_the_upload_root(
+    db_test, tmp_path
+):
+    tree = build_upload_tree(tmp_path)
+    link = tree.root / "assets" / "youtube" / "linked.mp4"
+    link_file(tree.outside, link)
+    before = tree.files()
+
+    result = _purge_image_stored_at(db_test, tree.root, "assets/youtube/linked.mp4")
+
+    assert result.status == "purged"
+    assert result.file_deleted is False
+    assert tree.files() == before
+    assert link.is_symlink()
+
+
+def test_purge_asset_deletes_the_file_behind_a_directory_link_that_stays_inside(
+    db_test, tmp_path
+):
+    tree = build_upload_tree(tmp_path)
+    link_directory(tree.inside.parent, tree.root / "assets" / "alias")
+    before = tree.files()
+
+    result = _purge_image_stored_at(db_test, tree.root, "assets/alias/inside.mp4")
+
+    assert result.file_deleted is True
+    before.pop("uploads/assets/youtube/inside.mp4")
+    assert tree.files() == before
+
+
+@pytest.mark.parametrize("stored_path", STORED_PATHS_OF_THE_INSIDE_FILE)
+def test_purge_asset_deletes_the_same_paths_under_a_linked_upload_root(
+    db_test, tmp_path, stored_path
+):
+    tree = build_upload_tree(tmp_path)
+    linked_root = tmp_path / "linked_uploads"
+    link_directory(tree.root, linked_root)
+    before = tree.files()
+
+    result = _purge_image_stored_at(db_test, linked_root, stored_path(tree))
+
+    assert result.file_deleted is True
+    before.pop("uploads/assets/youtube/inside.mp4")
+    assert tree.files() == before
+
+
+@pytest.mark.parametrize("stored_path", STORED_PATHS_OUTSIDE_THE_ROOT)
+def test_purge_asset_refuses_the_same_paths_under_a_linked_upload_root(
+    db_test, tmp_path, stored_path
+):
+    tree = build_upload_tree(tmp_path)
+    linked_root = tmp_path / "linked_uploads"
+    link_directory(tree.root, linked_root)
+    before = tree.files()
+
+    result = _purge_image_stored_at(db_test, linked_root, stored_path(tree))
+
+    assert result.file_deleted is False
+    assert tree.files() == before
+
+
+def test_purge_asset_accepts_a_relative_upload_root(db_test, tmp_path, monkeypatch):
+    tree = build_upload_tree(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    before = tree.files()
+
+    refused = _purge_image_stored_at(db_test, Path("uploads"), "../outside.mp4")
+    assert refused.file_deleted is False
+    assert tree.files() == before
+
+    deleted = _purge_image_stored_at(
+        db_test, Path("uploads"), "assets/youtube/inside.mp4"
+    )
+    assert deleted.file_deleted is True
+    before.pop("uploads/assets/youtube/inside.mp4")
+    assert tree.files() == before
+
+
+@WINDOWS_ONLY
+def test_purge_asset_joins_the_stored_path_onto_the_upload_root_as_given(
+    db_test, tmp_path, monkeypatch
+):
+    # The stored path is joined onto the upload root as the caller passed it, and
+    # Windows removes ".." before it follows a link. A path that climbs out of a
+    # linked root is therefore judged from the directory that holds the link.
+    # This records how the join works today, so that a change of it is noticed.
+    # Which base the stored path is joined onto is not a requirement.
+    tree = build_upload_tree(tmp_path)
+    (tmp_path / "links").mkdir()
+    linked_root = tmp_path / "links" / "linked_uploads"
+    link_directory(tree.root, linked_root)
+    before = tree.files()
+
+    refused = _purge_image_stored_at(
+        db_test, linked_root, "../uploads/assets/youtube/inside.mp4"
+    )
+    assert refused.file_deleted is False
+    assert tree.files() == before
+
+    # A drive-relative path replaces a relative root that has no drive letter.
+    monkeypatch.chdir(tmp_path)
+    refused = _purge_image_stored_at(
+        db_test, Path("uploads"), f"{tree.root.drive}assets\\youtube\\inside.mp4"
+    )
+    assert refused.file_deleted is False
+    assert tree.files() == before
+
+    deleted = _purge_image_stored_at(
+        db_test, linked_root, "../linked_uploads/assets/youtube/inside.mp4"
+    )
+    assert deleted.file_deleted is True
+    before.pop("uploads/assets/youtube/inside.mp4")
+    assert tree.files() == before
 
 
 def test_purge_youtube_asset_deletes_download_files(db_test, tmp_path):

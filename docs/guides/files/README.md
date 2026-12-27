@@ -102,6 +102,12 @@ traverse outside that root are rejected. Absolute paths are accepted only when
 they still resolve inside the upload root; this keeps internal cleanup paths
 working while preventing deletes outside upload storage.
 
+The rule itself is `fast_domain.files.paths.resolve_within_root()`: it resolves
+a path and raises `ValueError` unless the result is the given root or lies below
+it. `FileConfig.resolve_storage_path()` and the asset helpers that overwrite or
+purge a stored file call it. The function neither resolves the root nor joins:
+each caller passes a root it has already resolved and the full path to check.
+
 The stored path returned by an upload (`relative_path`) is computed against the
 resolved upload root, so a `data_path` or `upload_path` that contains a symlink
 yields the same `files|assets/<group>/<name>` value as a plain directory. A

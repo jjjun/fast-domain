@@ -18,7 +18,9 @@ from fast_domain.assets.services.file_delete import (
     DEFAULT_FILE_DELETE_RETRY_DELAY_SECONDS,
     unlink_with_retry,
 )
+from fast_domain.assets.services.storage_helpers import default_upload_root
 from fast_domain.config import config as fast_domain_config
+from fast_domain.files.paths import resolve_within_root
 
 
 @dataclass(frozen=True)
@@ -125,9 +127,7 @@ class AssetPurgeService:
         self.upload_root = (
             upload_root
             if upload_root is not None
-            else Path(
-                fast_domain_config.files.resolve_upload_path(fast_domain_config.data_path) or "."
-            )
+            else default_upload_root(fast_domain_config)
         )
         self.relation_cleanup = relation_cleanup
         self.file_delete_retry_attempts = max(1, file_delete_retry_attempts)
@@ -229,8 +229,7 @@ class AssetPurgeService:
 
         upload_root = self.upload_root.resolve()
         try:
-            file_path = file_path.resolve()
-            file_path.relative_to(upload_root)
+            file_path = resolve_within_root(upload_root, file_path)
         except (OSError, ValueError):
             return False
 

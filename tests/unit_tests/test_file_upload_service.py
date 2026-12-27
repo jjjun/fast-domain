@@ -19,6 +19,14 @@ from fast_domain.exceptions import (
 from fast_domain.files.config import FileConfig
 from fast_domain.files.service import FileUploadService
 from tests.fixtures.images import png_bytes
+from tests.fixtures.upload_tree import (
+    STORED_PATHS_OF_THE_INSIDE_FILE,
+    STORED_PATHS_OUTSIDE_THE_ROOT,
+    STORED_PATHS_WITH_NUL,
+    build_upload_tree,
+    link_directory,
+    link_file,
+)
 
 
 class ChunkedUpload:
@@ -299,6 +307,138 @@ def test_resolve_storage_path_allows_relative_path_inside_upload_root(tmp_path):
     assert resolved == (tmp_path / "uploads" / "files" / "general" / "ok.txt").resolve(
         strict=False
     )
+
+
+@pytest.mark.parametrize("stored_path", STORED_PATHS_OF_THE_INSIDE_FILE)
+def test_resolve_storage_path_returns_the_file_inside_the_upload_root(
+    tmp_path, stored_path
+):
+    tree = build_upload_tree(tmp_path)
+    settings = FileConfig(upload_path=str(tree.root))
+
+    resolved = settings.resolve_storage_path(None, stored_path(tree))
+
+    assert str(resolved) == str(tree.inside.resolve())
+
+
+@pytest.mark.parametrize("stored_path", STORED_PATHS_OUTSIDE_THE_ROOT)
+def test_resolve_storage_path_rejects_every_path_outside_the_upload_root(
+    tmp_path, stored_path
+):
+    tree = build_upload_tree(tmp_path)
+    settings = FileConfig(upload_path=str(tree.root))
+
+    with pytest.raises(
+        ValueError, match="^storage_path resolves outside upload root$"
+    ):
+        settings.resolve_storage_path(None, stored_path(tree))
+
+
+@pytest.mark.parametrize("stored_path", STORED_PATHS_WITH_NUL)
+def test_resolve_storage_path_raises_value_error_for_a_nul_character(
+    tmp_path, stored_path
+):
+    tree = build_upload_tree(tmp_path)
+    settings = FileConfig(upload_path=str(tree.root))
+
+    with pytest.raises(ValueError, match="null"):
+        settings.resolve_storage_path(None, stored_path)
+
+
+def test_resolve_storage_path_does_not_require_the_path_to_name_a_file(tmp_path):
+    tree = build_upload_tree(tmp_path)
+    settings = FileConfig(upload_path=str(tree.root))
+    root = tree.root.resolve()
+
+    assert settings.resolve_storage_path(None, "assets/youtube/missing.mp4") == (
+        root / "assets" / "youtube" / "missing.mp4"
+    )
+    assert settings.resolve_storage_path(None, "assets/folder") == root / "assets" / "folder"
+    assert settings.resolve_storage_path(None, ".") == root
+    assert settings.resolve_storage_path(None, "") == root
+    assert settings.resolve_storage_path(None, str(tree.root)) == root
+
+
+def test_resolve_storage_path_uses_the_default_root_under_the_data_path(tmp_path):
+    tree = build_upload_tree(tmp_path)
+
+    resolved = FileConfig().resolve_storage_path(
+        str(tmp_path), "assets/youtube/inside.mp4"
+    )
+
+    assert resolved == tree.inside.resolve()
+    with pytest.raises(ValueError, match="outside upload root"):
+        FileConfig().resolve_storage_path(str(tmp_path), "../outside.mp4")
+
+
+def test_resolve_storage_path_requires_a_configured_upload_path():
+    with pytest.raises(ValueError, match="^Upload path is not configured$"):
+        FileConfig().resolve_storage_path(None, "assets/youtube/inside.mp4")
+
+
+def test_resolve_storage_path_rejects_a_directory_link_that_leaves_the_upload_root(
+    tmp_path,
+):
+    tree = build_upload_tree(tmp_path)
+    link_directory(tree.outside_directory, tree.root / "assets" / "linked")
+    settings = FileConfig(upload_path=str(tree.root))
+
+    for stored_path in (
+        "assets/linked/secret.mp4",
+        "assets/linked/missing.mp4",
+        "assets/linked",
+    ):
+        with pytest.raises(ValueError, match="outside upload root"):
+            settings.resolve_storage_path(None, stored_path)
+
+
+def test_resolve_storage_path_rejects_a_file_symlink_that_leaves_the_upload_root(
+    tmp_path,
+):
+    tree = build_upload_tree(tmp_path)
+    link_file(tree.outside, tree.root / "assets" / "youtube" / "linked.mp4")
+    settings = FileConfig(upload_path=str(tree.root))
+
+    with pytest.raises(ValueError, match="outside upload root"):
+        settings.resolve_storage_path(None, "assets/youtube/linked.mp4")
+
+
+def test_resolve_storage_path_follows_a_directory_link_that_stays_inside(tmp_path):
+    tree = build_upload_tree(tmp_path)
+    link_directory(tree.inside.parent, tree.root / "assets" / "alias")
+    settings = FileConfig(upload_path=str(tree.root))
+
+    resolved = settings.resolve_storage_path(None, "assets/alias/inside.mp4")
+
+    assert resolved == tree.inside.resolve()
+
+
+@pytest.mark.parametrize("stored_path", STORED_PATHS_OF_THE_INSIDE_FILE)
+def test_resolve_storage_path_accepts_the_same_paths_under_a_linked_upload_root(
+    tmp_path, stored_path
+):
+    tree = build_upload_tree(tmp_path)
+    linked_root = tmp_path / "linked_uploads"
+    link_directory(tree.root, linked_root)
+    settings = FileConfig(upload_path=str(linked_root))
+
+    resolved = settings.resolve_storage_path(None, stored_path(tree))
+
+    assert str(resolved) == str(tree.inside.resolve())
+
+
+def test_resolve_storage_path_resolves_a_relative_upload_path_from_the_working_directory(
+    tmp_path, monkeypatch
+):
+    tree = build_upload_tree(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    settings = FileConfig(upload_path="uploads")
+
+    assert settings.resolve_storage_path(
+        None, "assets/youtube/inside.mp4"
+    ) == tree.inside.resolve()
+    with pytest.raises(ValueError, match="outside upload root"):
+        settings.resolve_storage_path(None, "../outside.mp4")
 
 
 def test_delete_file_raises_for_invalid_storage_path(tmp_path, monkeypatch):

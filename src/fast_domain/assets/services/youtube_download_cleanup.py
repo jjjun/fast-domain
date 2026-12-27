@@ -11,6 +11,7 @@ from fast_domain.assets.services.file_delete import (
     DEFAULT_FILE_DELETE_RETRY_DELAY_SECONDS,
     unlink_with_retry,
 )
+from fast_domain.assets.services.storage_helpers import default_upload_root
 from fast_domain.assets.services.youtube_download_request import (
     clear_youtube_download_queue_state,
 )
@@ -82,9 +83,7 @@ def delete_youtube_download_files(
     file_delete_retry_delay_seconds: float = DEFAULT_FILE_DELETE_RETRY_DELAY_SECONDS,
 ) -> bool:
     """Delete downloaded media files owned by a YouTube detail row."""
-    root = upload_root or Path(
-        fast_domain_config.files.resolve_upload_path(fast_domain_config.data_path) or "."
-    )
+    root = upload_root or default_upload_root(fast_domain_config)
     file_deleted = False
     for storage_path in youtube_download_storage_paths(youtube):
         if _delete_download_file(

@@ -24,6 +24,14 @@ from tests.fixtures.assets import (
     persist_youtube_asset,
 )
 from tests.fixtures.images import image_bytes, image_file
+from tests.fixtures.upload_tree import (
+    STORED_PATHS_OF_THE_INSIDE_FILE,
+    STORED_PATHS_OUTSIDE_THE_ROOT,
+    WINDOWS_ONLY,
+    build_upload_tree,
+    link_directory,
+    link_file,
+)
 
 
 def _create_image_asset(
@@ -514,6 +522,264 @@ async def test_youtube_download_media_out_of_root_storage_path_returns_403(
     response = client.get(f"/media/assets/{item_id}/download")
 
     assert response.status_code == 403
+
+
+async def _get_public_download(client, async_db_test, storage_path: str, title="stored"):
+    item_id = await _create_youtube_download_asset(
+        async_db_test,
+        title=title,
+        visibility=AssetVisibility.PUBLIC,
+        storage_path=storage_path,
+    )
+    client.cookies.clear()
+    return client.get(f"/media/assets/{item_id}/download")
+
+
+@pytest.mark.parametrize("stored_path", STORED_PATHS_OF_THE_INSIDE_FILE)
+async def test_youtube_download_media_serves_the_file_inside_the_upload_root(
+    assets_auth_client, configure_upload_dirs, async_db_test, tmp_path, stored_path
+):
+    tree = build_upload_tree(tmp_path)
+
+    response = await _get_public_download(
+        assets_auth_client, async_db_test, stored_path(tree)
+    )
+
+    assert response.status_code == 200
+    assert response.content == b"inside"
+
+
+@pytest.mark.parametrize("stored_path", STORED_PATHS_OUTSIDE_THE_ROOT)
+async def test_youtube_download_media_denies_every_path_outside_the_upload_root(
+    assets_auth_client, configure_upload_dirs, async_db_test, tmp_path, stored_path
+):
+    tree = build_upload_tree(tmp_path)
+
+    response = await _get_public_download(
+        assets_auth_client, async_db_test, stored_path(tree)
+    )
+
+    assert response.status_code == 403
+    assert response.json()["detail"] == "Access denied"
+
+
+@pytest.mark.parametrize(
+    "stored_path",
+    [
+        pytest.param("assets/youtube/missing.mp4", id="missing-file"),
+        pytest.param("assets/folder", id="directory"),
+        pytest.param(".", id="upload-root"),
+    ],
+)
+async def test_youtube_download_media_reports_not_found_unless_the_path_names_a_file(
+    assets_auth_client, configure_upload_dirs, async_db_test, tmp_path, stored_path
+):
+    build_upload_tree(tmp_path)
+
+    response = await _get_public_download(assets_auth_client, async_db_test, stored_path)
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "File not found"
+
+
+async def test_every_media_route_denies_a_stored_path_outside_the_upload_root(
+    assets_auth_client, configure_upload_dirs, async_db_test, tmp_path
+):
+    build_upload_tree(tmp_path)
+    common = {"visibility": AssetVisibility.PUBLIC}
+    image = make_test_asset_item(
+        title="outside-image",
+        type=AssetType.IMAGE,
+        storage_path="../outside.mp4",
+        size_bytes=7,
+        note="",
+        meta={},
+        **common,
+    )
+    async_db_test.add(image)
+    youtube = await persist_youtube_asset(
+        async_db_test,
+        title="outside-youtube",
+        video_id="outside-youtube-id",
+        asset_fields=common,
+        youtube_fields={
+            "thumbnail_url": "",
+            "thumbnail_storage_path": "../outside.mp4",
+            "download_storage_path": "../outside.mp4",
+            "download_audio_storage_path": "../outside.mp4",
+            "download_video_storage_path": "../outside.mp4",
+        },
+    )
+    link = await persist_link_asset(
+        async_db_test,
+        title="outside-link",
+        url="https://example.com/outside-link",
+        asset_fields=common,
+        link_fields={"screenshot_storage_path": "../outside.mp4"},
+    )
+    await async_db_test.commit()
+    client = assets_auth_client
+    client.cookies.clear()
+
+    urls = [
+        f"/media/assets/{image.id}",
+        f"/media/assets/{youtube.asset_item_id}/thumbnail",
+        f"/media/assets/{youtube.asset_item_id}/download",
+        f"/media/assets/{youtube.asset_item_id}/download/audio",
+        f"/media/assets/{youtube.asset_item_id}/download/video",
+        f"/media/assets/{link.asset_item_id}/screenshot",
+    ]
+
+    assert [client.get(url).status_code for url in urls] == [403] * len(urls)
+
+
+async def test_youtube_download_media_denies_a_directory_link_that_leaves_the_upload_root(
+    assets_auth_client, configure_upload_dirs, async_db_test, tmp_path
+):
+    tree = build_upload_tree(tmp_path)
+    link_directory(tree.outside_directory, tree.root / "assets" / "linked")
+
+    response = await _get_public_download(
+        assets_auth_client, async_db_test, "assets/linked/secret.mp4"
+    )
+
+    assert response.status_code == 403
+
+
+async def test_youtube_download_media_denies_a_file_symlink_that_leaves_the_upload_root(
+    assets_auth_client, configure_upload_dirs, async_db_test, tmp_path
+):
+    tree = build_upload_tree(tmp_path)
+    link_file(tree.outside, tree.root / "assets" / "youtube" / "linked.mp4")
+
+    response = await _get_public_download(
+        assets_auth_client, async_db_test, "assets/youtube/linked.mp4"
+    )
+
+    assert response.status_code == 403
+
+
+async def test_youtube_download_media_follows_a_directory_link_that_stays_inside(
+    assets_auth_client, configure_upload_dirs, async_db_test, tmp_path
+):
+    tree = build_upload_tree(tmp_path)
+    link_directory(tree.inside.parent, tree.root / "assets" / "alias")
+
+    response = await _get_public_download(
+        assets_auth_client, async_db_test, "assets/alias/inside.mp4"
+    )
+
+    assert response.status_code == 200
+    assert response.content == b"inside"
+
+
+@pytest.mark.parametrize("stored_path", STORED_PATHS_OF_THE_INSIDE_FILE)
+async def test_youtube_download_media_serves_the_same_paths_under_a_linked_upload_root(
+    assets_auth_client,
+    configure_upload_dirs,
+    async_db_test,
+    tmp_path,
+    monkeypatch,
+    stored_path,
+):
+    tree = build_upload_tree(tmp_path)
+    linked_root = tmp_path / "linked_uploads"
+    link_directory(tree.root, linked_root)
+    monkeypatch.setattr(fast_domain_config.files, "upload_path", str(linked_root))
+
+    response = await _get_public_download(
+        assets_auth_client, async_db_test, stored_path(tree)
+    )
+
+    assert response.status_code == 200
+    assert response.content == b"inside"
+
+
+@pytest.mark.parametrize("stored_path", STORED_PATHS_OUTSIDE_THE_ROOT)
+async def test_youtube_download_media_denies_the_same_paths_under_a_linked_upload_root(
+    assets_auth_client,
+    configure_upload_dirs,
+    async_db_test,
+    tmp_path,
+    monkeypatch,
+    stored_path,
+):
+    tree = build_upload_tree(tmp_path)
+    linked_root = tmp_path / "linked_uploads"
+    link_directory(tree.root, linked_root)
+    monkeypatch.setattr(fast_domain_config.files, "upload_path", str(linked_root))
+
+    response = await _get_public_download(
+        assets_auth_client, async_db_test, stored_path(tree)
+    )
+
+    assert response.status_code == 403
+
+
+async def test_youtube_download_media_accepts_a_relative_upload_path(
+    assets_auth_client, configure_upload_dirs, async_db_test, tmp_path, monkeypatch
+):
+    build_upload_tree(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(fast_domain_config.files, "upload_path", "uploads")
+    client = assets_auth_client
+
+    served = await _get_public_download(
+        client, async_db_test, "assets/youtube/inside.mp4", title="relative-inside"
+    )
+    denied = await _get_public_download(
+        client, async_db_test, "../outside.mp4", title="relative-outside"
+    )
+
+    assert served.status_code == 200
+    assert served.content == b"inside"
+    assert denied.status_code == 403
+
+
+@WINDOWS_ONLY
+async def test_youtube_download_media_joins_the_stored_path_onto_the_resolved_upload_root(
+    assets_auth_client, configure_upload_dirs, async_db_test, tmp_path, monkeypatch
+):
+    # The stored path is joined onto the upload root after its links are followed,
+    # so a path that climbs out of a linked root is judged from the real directory.
+    # This records how the join works today, so that a change of it is noticed.
+    # Which base the stored path is joined onto is not a requirement.
+    tree = build_upload_tree(tmp_path)
+    (tmp_path / "links").mkdir()
+    linked_root = tmp_path / "links" / "linked_uploads"
+    link_directory(tree.root, linked_root)
+    monkeypatch.setattr(fast_domain_config.files, "upload_path", str(linked_root))
+    client = assets_auth_client
+
+    served = await _get_public_download(
+        client,
+        async_db_test,
+        "../uploads/assets/youtube/inside.mp4",
+        title="climbs-from-the-real-root",
+    )
+    denied = await _get_public_download(
+        client,
+        async_db_test,
+        "../linked_uploads/assets/youtube/inside.mp4",
+        title="climbs-from-the-link",
+    )
+
+    assert served.status_code == 200
+    assert served.content == b"inside"
+    assert denied.status_code == 403
+
+    # A drive-relative path is joined onto a relative upload path once it is resolved.
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(fast_domain_config.files, "upload_path", "uploads")
+    drive_relative = await _get_public_download(
+        client,
+        async_db_test,
+        f"{tree.root.drive}assets\\youtube\\inside.mp4",
+        title="drive-relative",
+    )
+
+    assert drive_relative.status_code == 200
+    assert drive_relative.content == b"inside"
 
 
 # Route suffix -> (asset type the route serves, 404 detail for another type,

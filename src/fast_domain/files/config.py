@@ -6,6 +6,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
+from fast_domain.files.paths import resolve_within_root
+
 
 @dataclass
 class FileConfig:
@@ -140,14 +142,7 @@ class FileConfig:
         root = Path(upload_root).resolve(strict=False)
         path = Path(storage_path)
         candidate = path if path.is_absolute() else root / path
-        resolved = candidate.resolve(strict=False)
-
-        try:
-            resolved.relative_to(root)
-        except ValueError as exc:
-            raise ValueError("storage_path resolves outside upload root") from exc
-
-        return resolved
+        return resolve_within_root(root, candidate)
 
     def get_upload_dir(
         self,

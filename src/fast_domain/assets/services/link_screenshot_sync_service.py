@@ -35,7 +35,10 @@ from fast_domain.assets.services.screenshot_capture_client import (
     ScreenshotCaptureClient,
     ScreenshotCaptureInput,
 )
-from fast_domain.assets.services.storage_helpers import save_or_overwrite_asset_file
+from fast_domain.assets.services.storage_helpers import (
+    default_upload_root,
+    save_or_overwrite_asset_file,
+)
 from fast_domain.assets.services.sync_item_persistence import (
     commit_and_return,
     rollback_mark_failure_and_return,
@@ -72,12 +75,7 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
         self.upload_root = (
             upload_root
             if upload_root is not None
-            else Path(
-                fast_domain_config.files.resolve_upload_path(
-                    fast_domain_config.data_path
-                )
-                or "."
-            )
+            else default_upload_root(fast_domain_config)
         )
         self.capture_client = capture_client or PlaywrightScreenshotCaptureClient()
 
