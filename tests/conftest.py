@@ -315,10 +315,11 @@ def use_cheap_password_helper(production_password_helper):
 # Database Configuration (repom config に完全委任)
 # =====================================================================
 #
-# repom の config.db_url が自動的に使用されます:
+# repom の config.db_url は、この repo の config hook
+# (fast_domain.config_hook:hook_config) のもとで次の DB を指します:
 #   - exec_env == 'test' → sqlite:///:memory: (自動、高速)
-#   - exec_env == 'dev'  → sqlite:///./data/repom/db.dev.sqlite3
-#   - exec_env == 'prod' → sqlite:///./data/repom/db.sqlite3
+#   - exec_env == 'dev'  → PostgreSQL の fast_domain_dev
+#   - exec_env == 'prod' → PostgreSQL の fast_domain
 #
 # テスト環境の利点:
 #   - 35倍速い（ファイルI/Oゼロ）
@@ -326,13 +327,13 @@ def use_cheap_password_helper(production_password_helper):
 #   - sync/async混在でも問題なし
 #
 # ファイルベースでテストしたい場合（レアケース）:
-#   config_hook.py で設定:
-#   ```python
-#   def get_repom_config():
-#       config = RepomConfig()
-#       config.sqlite.use_in_memory_for_tests = False
-#       return config
-#   ```
+#   file_backed_task_log_database fixture を使う。この fixture は repom の
+#   config.sqlite.use_in_memory_for_tests を False にして、manager の sync engine を
+#   tmp_path の SQLite ファイルに向け、そこに task_logs と error_logs の
+#   テーブルだけを作る。
+#   SQLite ファイルの既定の名前は、dev が {db_name}_dev.sqlite3、test が
+#   {db_name}_test.sqlite3、prod が {db_name}.sqlite3。この repo の db_name は
+#   fast_domain なので、テスト環境の既定のファイルは data/repom/fast_domain_test.sqlite3。
 #
 # =====================================================================
 
@@ -702,16 +703,24 @@ def google_id_token_verifier(monkeypatch):
 
 @pytest.fixture
 def auth_client_factory_async(async_db_test):
-    """認証付きTestClient factory（Async専用）
+    """認証付きTestClient factory（get_db_session を差し替えない版）
 
-    create_db_test_users() と組み合わせて使用する場合に使用します。
-    ビジネスロジックも async_db_test を使用するため、
-    同一トランザクション内で全データを管理できます。
+    この repo の tests/conftest.py にだけある fixture です。
+    create_db_test_users() と組み合わせて使用します。
+    fast_domain.testing の auth_client_factory との違いは、get_db_session を
+    差し替えないことです。
 
-    制限事項:
-        - **Sync Repository は使用できません**（async のみ）
-        - get_db_session は override されません
-        - パフォーマンスが若干低下する可能性があります
+    差し替える依存:
+        - get_user_db と get_async_db_session を async_db_test に差し替えます。
+          auth の route と、get_async_db_session を使う route は、
+          同一トランザクション内でデータを読み書きします。
+        - get_db_session は差し替えません。get_db_session を使う sync の route は、
+          repom の manager の session を受け取ります。テストが db_test も要求していれば、
+          その session は db_test のトランザクションに参加します。要求していなければ、
+          route が commit した書き込みは sync のテスト用 DB にそのまま残り、
+          テスト終了時に rollback されません。
+        - sync のテスト用 DB と async のテスト用 DB は別の DB です。
+          async_db_test で作ったデータは、sync の session からは読めません。
 
     Usage:
         基本的な使用方法::
@@ -722,33 +731,24 @@ def auth_client_factory_async(async_db_test):
                 return await create_db_test_users(async_db_test)
 
             @pytest.fixture
-            def auth_api_client_async(auth_client_factory_async, test_app):
-                return auth_client_factory_async(test_app)
+            def client(auth_client_factory_async, auth_test_app):
+                return auth_client_factory_async(auth_test_app)
 
-            def test_api(auth_api_client_async, test_users):
-                # ✅ 全て async_db_test で統一
-                response = auth_api_client_async.get("/users")
+            def test_login(client, test_users):
+                response = client.post(
+                    "/auth/login",
+                    data={"username": test_users[0].email, "password": "password123"},
+                )
                 assert response.status_code == 200
 
-        Sync Repository が必要な場合::
-
-            # ❌ これは動作しません
-            def test_with_sync_repo(auth_api_client_async):
-                repo = UserRepository(db_test)  # ← db_test は使えない
-
-            # ✅ 代わりに auth_client_factory + create_db_test_users_sync() を使用
-            def test_with_sync_repo(auth_api_client):
-                repo = UserRepository(db_test)  # ← 正常動作
-
     Note:
-        - auth_client_factory (既存) + create_db_test_users_sync(): Sync Repository 用
-        - auth_client_factory_async (新規) + create_db_test_users(): Async Repository 用
+        - sync の route に db_test を渡すテストでは auth_client_factory を使います。
+          その場合も、ログインするユーザーは create_db_test_users(async_db_test) で作ります。
         - 詳細は docs/guides/testing/README.md と docs/guides/testing/async_testing.md を参照
 
     See Also:
-        - auth_client_factory: Sync Repository 用のファクトリ
+        - auth_client_factory: get_db_session も db_test に差し替えるファクトリ
         - create_db_test_users: Async 版ユーザー作成
-        - create_db_test_users_sync: Sync 版ユーザー作成
     """
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
@@ -764,13 +764,13 @@ def auth_client_factory_async(async_db_test):
         app: FastAPI,
         auth_config: Optional[dict[str, Any]] = None,
     ) -> TestClient:
-        # ビジネスロジックも async_db_test を使う
-        # sync_db_session=None → repom の get_db_session は使わない
+        # get_async_db_session を使うビジネスロジックも async_db_test を使う
+        # sync_db_session=None → get_db_session は差し替えない
         client = create_auth_test_client(
             app,
             async_db_test,
             auth_config,
-            sync_db_session=None  # 重要: sync を使わない
+            sync_db_session=None  # 重要: get_db_session を差し替えない
         )
         created_apps.append(app)
         return client

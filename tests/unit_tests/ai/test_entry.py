@@ -453,8 +453,12 @@ def test_a_wrong_entry_is_refused_when_it_is_built(parts, expected):
         # Refused by the older generation of the protocol only.
         {"type": "object", "properties": []},
         {"type": "object", "required": "n"},
-        # Not JSON.
-        {"type": "object", "default": object()},
+        # Not JSON. The id is written out because str() of the schema holds the
+        # memory address of the object.
+        pytest.param(
+            {"type": "object", "default": object()},
+            id="{'type': 'object', 'default': object()}",
+        ),
     ],
     ids=str,
 )

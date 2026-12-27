@@ -1,5 +1,4 @@
 import os
-from typing import AsyncGenerator
 
 import pytest
 from repom.config import config as repom_config
@@ -10,40 +9,6 @@ from fast_domain.config import config
 # 実 Redis を使う integration test は opt-in で実行する。
 USE_REAL_REDIS = os.getenv("USE_REAL_REDIS", "false").lower() == "true"
 pytestmark = pytest.mark.allow_network
-
-
-@pytest.fixture
-async def redis_pool() -> AsyncGenerator:
-    """Create a real Redis pool when integration testing is explicitly enabled."""
-    if not USE_REAL_REDIS:
-        pytest.skip("USE_REAL_REDIS=true required for Redis integration tests")
-
-    from arq import create_pool
-    from arq.connections import RedisSettings
-
-    settings = RedisSettings(
-        host=os.getenv("REDIS_HOST", "localhost"),
-        port=int(os.getenv("REDIS_PORT", "6379")),
-        database=int(os.getenv("REDIS_DB", "0")),
-    )
-    pool = await create_pool(settings)
-
-    yield pool
-
-    if hasattr(pool, "close"):
-        await pool.close()
-    if hasattr(pool, "wait_closed"):
-        await pool.wait_closed()
-
-
-@pytest.fixture
-async def clean_redis(redis_pool):
-    """Flush the Redis DB before and after each integration test."""
-    await redis_pool.flushdb()
-
-    yield redis_pool
-
-    await redis_pool.flushdb()
 
 
 class TestArqIntegration:

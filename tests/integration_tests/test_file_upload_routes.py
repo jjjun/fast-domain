@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 from pathlib import Path
 
 import pytest
@@ -8,6 +7,7 @@ from fastapi import Request
 from fastapi.testclient import TestClient
 
 from fast_domain.testing import authenticated_request, create_test_user_with_role
+from tests.support.asgi import run_asgi_request
 
 PNG_BYTES = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
 
@@ -49,70 +49,6 @@ def _multipart_body(*files: tuple[str, bytes], boundary: bytes) -> bytes:
         )
     parts.extend([b"--" + boundary + b"--", b""])
     return b"\r\n".join(parts)
-
-
-def _run_asgi_request(
-    app,
-    *,
-    path: str,
-    body: bytes,
-    headers: list[tuple[bytes, bytes]],
-    chunk_size: int,
-) -> tuple[int, bytes, int]:
-    messages = []
-    chunks = [body[index : index + chunk_size] for index in range(0, len(body), chunk_size)]
-    receive_index = 0
-    received_bytes = 0
-
-    async def receive():
-        nonlocal receive_index, received_bytes
-        if receive_index == len(chunks):
-            return {"type": "http.disconnect"}
-        chunk = chunks[receive_index]
-        receive_index += 1
-        received_bytes += len(chunk)
-        return {
-            "type": "http.request",
-            "body": chunk,
-            "more_body": receive_index < len(chunks),
-        }
-
-    async def send(message):
-        messages.append(message)
-
-    async def invoke():
-        await app(
-            {
-                "type": "http",
-                "asgi": {"version": "3.0", "spec_version": "2.3"},
-                "http_version": "1.1",
-                "method": "POST",
-                "scheme": "http",
-                "path": path,
-                "raw_path": path.encode("ascii"),
-                "query_string": b"",
-                "root_path": "",
-                "headers": headers,
-                "client": ("testclient", 123),
-                "server": ("testserver", 80),
-                "state": {},
-            },
-            receive,
-            send,
-        )
-
-    asyncio.run(invoke())
-    status = next(
-        message["status"]
-        for message in messages
-        if message["type"] == "http.response.start"
-    )
-    response_body = b"".join(
-        message.get("body", b"")
-        for message in messages
-        if message["type"] == "http.response.body"
-    )
-    return status, response_body, received_bytes
 
 
 def test_file_upload_route_requires_admin_authentication(files_auth_client):
@@ -215,7 +151,7 @@ def test_oversized_anonymous_multipart_is_rejected_before_full_read(
     else:
         headers.append((b"content-length", content_length))
 
-    status, response_body, received_bytes = _run_asgi_request(
+    status, response_body, received_bytes = run_asgi_request(
         client.app,
         path="/files/upload",
         body=body,
@@ -233,7 +169,7 @@ def test_declared_oversized_content_length_is_rejected_without_reading(files_aut
     client, _ = files_auth_client
     body = _multipart_body(("large.png", b"a" * 1200), boundary=b"declared-limit")
 
-    status, response_body, received_bytes = _run_asgi_request(
+    status, response_body, received_bytes = run_asgi_request(
         client.app,
         path="/files/upload",
         body=body,
@@ -265,7 +201,7 @@ def test_oversized_json_body_is_rejected_before_json_parsing(monkeypatch):
     app = create_app(routers=[router])
     body = b'{"value":"' + b"x" * 256 + b'"}'
 
-    status, response_body, received_bytes = _run_asgi_request(
+    status, response_body, received_bytes = run_asgi_request(
         app,
         path="/json",
         body=body,

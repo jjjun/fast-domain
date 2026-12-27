@@ -4,15 +4,24 @@ This test module validates whether update_endpoint correctly persists
 data to the database when using internal session mode (no session parameter).
 
 Test Strategy:
-- Uses the real database for internal session tests
-- Uses db_test fixture for external session tests
+- The internal session tests do not request db_test. They create their rows
+  with repom's public transaction helper, which commits them to the test
+  database, and the create_shared_user fixture deletes the rows afterwards
+- The external session tests pass a session to the endpoint: db_test, or a
+  session from repom's public session helpers with a cleanup fixture
 - Validates that changes are actually persisted to database
 
-Important Discovery:
-- Internal session mode uses repom's public transaction helpers
-- This creates a NEW session separate from db_test fixture
-- Therefore, data created in db_test is not visible to internal session
-- We need to commit data to the ACTUAL database for internal session tests
+Sessions:
+- Internal session mode uses repom's public transaction helpers, which take
+  their session from repom's global manager
+- tests/conftest.py binds the manager's sync engine to the test database in
+  every test, so a test that does not request db_test commits its rows there
+  and has to delete them itself
+- tests/conftest.py builds db_test with bind_global_manager=True. In a test
+  that requests db_test, the manager's sessions join the fixture transaction:
+  the endpoint reads the rows written through db_test, and its writes are
+  rolled back when the test ends
+- See "Session-less decorator endpoints" in docs/guides/testing/README.md
 """
 
 from typing import Optional
@@ -161,11 +170,11 @@ class TestUpdateEndpointInternalSession:
     def test_internal_session_persists_changes(self, create_shared_user):
         """Test that internal session mode persists changes to database.
 
-        - Create a user in the shared database (not db_test)
+        - Create a user in the test database, outside a db_test transaction
         - Update via endpoint WITHOUT session parameter (internal session)
         - Verify changes are persisted in database
 
-        Note: We use the public transaction helper to write to the shared database.
+        Note: We use the public transaction helper, which commits the user.
         """
         user_id = create_shared_user(
             name="Original Name",

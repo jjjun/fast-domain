@@ -80,16 +80,16 @@ rollback される条件と、されない場合は
 
 ## factory の使い方
 
-現在の `tests/factories.py` では、主に `build()` / `build_batch()` ベースでデータを作ります。
+`tests/factories.py` にある factory は `UserFactory` だけで、使えるメソッドは次の 1 つです。
 
-- `TaskFactory.build()`
-- `UserFactory.build()`
-- `ProductFactory.build()`
+- `UserFactory.with_password(password, **kwargs)`
 
-auth User モデルが必要な場合:
-
-- `UserFactory.with_password(...)`
-- `UserFactory.build_batch_with_password(...)`
+このメソッドは、`password` をハッシュ化した auth の `User` モデルを作って返します。
+DB には保存しないので、テスト側で session に追加します。
+`email` と `display_name` は、渡さなければ Faker が生成します。
+そのほかの既定値は、`role="user"`、`tenant="default"`、`avatar_url=None`、`bio=None`、
+`is_active=True`、`is_verified=True`、`is_superuser=False` です。これらの値は `**kwargs` で上書きできます。
+`hashed_password` は、渡しても `password` から作った値になります。
 
 ## デコレータテストの考え方
 
