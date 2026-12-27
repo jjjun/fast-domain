@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
@@ -49,6 +49,43 @@ def insert_task_log(
         session.add(log)
         session.flush()
         return int(log.id)
+
+
+def add_task_log(
+    session,
+    task_name: str,
+    *,
+    status: str,
+    started_at: datetime,
+    duration_sec: float | None,
+    error_type: str = "",
+    result: dict | None = None,
+    cancellation: dict | None = None,
+    message: str = "",
+) -> TaskLog:
+    option_json: dict = {}
+    if result is not None:
+        option_json["result"] = result
+    if cancellation is not None:
+        option_json["cancellation"] = cancellation
+    log = TaskLog(
+        task_name=task_name,
+        status=status,
+        error_type=error_type,
+        message=message,
+        pid=1000,
+        started_at=started_at,
+        finished_at=(
+            started_at + timedelta(seconds=duration_sec)
+            if duration_sec is not None
+            else None
+        ),
+        created_at=started_at,
+        option_json=option_json or None,
+    )
+    session.add(log)
+    session.flush()
+    return log
 
 
 def make_error_log(

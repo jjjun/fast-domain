@@ -14,17 +14,17 @@ from fast_domain.arq.invoke_bridge import resolve_invoke_tasks
 from fast_domain.config import config as fast_domain_config
 from fast_domain.errorlog.models import ErrorLog
 from fast_domain.invoke import task
-from fast_domain.invoke.health import (
-    DEFAULT_HEALTH_WINDOW_HOURS,
-    DEFAULT_STUCK_THRESHOLD_MINUTES,
-    format_task_log_triage,
-    get_task_log_triage_payload,
-)
+from fast_domain.invoke.health import DEFAULT_HEALTH_WINDOW_HOURS
 from fast_domain.invoke.manager import TaskLogManager
 from fast_domain.invoke.registry import refresh_task_registry
 from fast_domain.invoke.remote_resources import RemoteResourceOwnershipService
 from fast_domain.invoke.repository import TaskLogRepository
 from fast_domain.invoke.service import enqueue_invoke_task, get_cron_configured_tasks
+from fast_domain.invoke.triage import (
+    DEFAULT_STUCK_THRESHOLD_MINUTES,
+    format_task_log_triage,
+    get_task_log_triage_payload,
+)
 
 _ERRORLOG_SELFTEST_LOGGER = "fast_domain.errorlog.selftest"
 _ERRORLOG_SELFTEST_DEFAULT_TIMEOUT_SECONDS = 10.0

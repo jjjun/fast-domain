@@ -335,10 +335,18 @@ uv run invoke tasks.refresh-registry
 
 ## Task Log Triage
 
-`fast_domain.invoke.health.get_task_log_triage_payload` (and the underlying
+`fast_domain.invoke.triage.get_task_log_triage_payload` (and the underlying
 `build_task_log_triage`) is the generic owner of full-window TaskLog triage
 rules. Downstream projects should treat it as the source of truth for these
 checks instead of re-deriving them from `arq_cron` or `TaskLog.error_type`.
+
+The triage functions and constants are defined in `fast_domain.invoke.triage`;
+import them from there. `fast_domain.invoke.health` also resolves these names,
+so imports written against that module keep working:
+`get_task_log_triage_payload`, `build_task_log_triage`,
+`format_task_log_triage`, `expected_cron_firings`, `cron_minute_slots`,
+`min_cron_interval`, `DEFAULT_STUCK_THRESHOLD_MINUTES`,
+`DEFAULT_SCHEDULED_RUN_OVERDUE_MARGIN` and `MESSAGE_HEAD_CHARS`.
 
 Each task's triage row carries a `warnings` list of `{type, count, log_ids}`
 entries (some warning types add further fields):
@@ -417,7 +425,10 @@ To reason about `arq_cron` cadence without copying private helpers, use:
 - `normalize_datetime(value) -> datetime`: coerce a naive `datetime` to UTC,
   leaving timezone-aware values unchanged.
 
-All three are exported from `fast_domain.invoke.health`.
+`cron_minute_slots` and `min_cron_interval` are defined in
+`fast_domain.invoke.triage`, and `normalize_datetime` is defined in
+`fast_domain.invoke.health`. All three can be imported from
+`fast_domain.invoke.health`.
 
 `fast_domain.invoke.tasks.tasks.get_declared_task_timeouts()` is also public. It
 returns `dict[task_name, dict[origin, seconds]]`, where origin is `arq_job` or
