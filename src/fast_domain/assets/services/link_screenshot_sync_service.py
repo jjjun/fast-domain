@@ -108,55 +108,21 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
         """Sync screenshot using an already-loaded AssetItemLinkModel."""
         link_asset_id = link.asset_item_id
 
-        if link.screenshot_sync_status == ScreenshotSyncStatus.MANUAL and not force:
-            return ScreenshotSyncResult(link_asset_id, "skipped_manual")
-
-        if not fast_domain_config.assets.screenshot_enabled:
-            return ScreenshotSyncResult(link_asset_id, "skipped_disabled")
-
-        if not link.url:
-            self._mark_screenshot_failed(link, message="No URL", source=source)
-            return commit_and_return(
-                self.session,
-                ScreenshotSyncResult(link_asset_id, "failed", "No URL"),
-            )
+        early_result = self._check_screenshot_preconditions(
+            link, link_asset_id, force=force, source=source
+        )
+        if early_result is not None:
+            return early_result
 
         try:
             self._mark_screenshot_started(link)
             image_bytes = self._capture_screenshot(link.url)
             if image_bytes is None:
-                self._mark_screenshot_failed(
-                    link, message="Screenshot capture failed", source=source
+                return self._commit_screenshot_failure(
+                    link, link_asset_id, "Screenshot capture failed", source=source
                 )
-                return commit_and_return(
-                    self.session,
-                    ScreenshotSyncResult(link_asset_id, "failed", "Screenshot capture failed"),
-                )
-
-            storage_path = self._save_screenshot(link, image_bytes)
-            link.screenshot_storage_path = storage_path
-            link.screenshot_synced_at = datetime.now(timezone.utc)
-            link.screenshot_sync_status = ScreenshotSyncStatus.SYNCED
-            mark_retry_success(
-                link,
-                attempted_at_column=self.RETRYABLE_KIND.attempted_at_column,
-                retry_count_column=self.RETRYABLE_KIND.retry_count_column,
-            )
-            record_asset_job_outcome(
-                self.session,
-                asset_item_id=link_asset_id,
-                kind="link_screenshot_sync",
-                status="succeeded",
-                source=source,
-                started_at=self.RETRYABLE_KIND.read_value(
-                    link,
-                    self.RETRYABLE_KIND.attempted_at_column,
-                ),
-                finished_at=link.screenshot_synced_at,
-            )
-            return commit_and_return(
-                self.session,
-                ScreenshotSyncResult(link_asset_id, "synced"),
+            return self._finalize_screenshot(
+                link, link_asset_id, image_bytes, source=source
             )
         except ProxyRequiredError:
             # An operator misconfiguration, not a per-asset capture failure.
@@ -164,20 +130,8 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
             # link and permanently disable them after failed_max_retries.
             raise
         except Exception as exc:
-            return rollback_mark_failure_and_return(
-                self.session,
-                exc,
-                logger=logger,
-                log_message="Screenshot sync failed for asset %d: %s",
-                log_args=(link_asset_id, exc),
-                mark_failure=lambda err: self._mark_screenshot_failed(
-                    link, message=str(err), source=source
-                ),
-                result_factory=lambda error: ScreenshotSyncResult(
-                    link_asset_id,
-                    "failed",
-                    str(error),
-                ),
+            return self._record_screenshot_error(
+                link, link_asset_id, exc, source=source
             )
 
     def sync_screenshots(
@@ -432,71 +386,26 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
     ) -> ScreenshotSyncResult:
         link_asset_id = link.asset_item_id
 
-        if link.screenshot_sync_status == ScreenshotSyncStatus.MANUAL and not force:
-            return ScreenshotSyncResult(link_asset_id, "skipped_manual")
-
-        if not fast_domain_config.assets.screenshot_enabled:
-            return ScreenshotSyncResult(link_asset_id, "skipped_disabled")
-
-        if not link.url:
-            self._mark_screenshot_failed(link, message="No URL", source=source)
-            return commit_and_return(
-                self.session,
-                ScreenshotSyncResult(link_asset_id, "failed", "No URL"),
-            )
+        early_result = self._check_screenshot_preconditions(
+            link, link_asset_id, force=force, source=source
+        )
+        if early_result is not None:
+            return early_result
 
         if outcome.error is not None:
-            return rollback_mark_failure_and_return(
-                self.session,
-                outcome.error,
-                logger=logger,
-                log_message="Screenshot sync failed for asset %d: %s",
-                log_args=(link_asset_id, outcome.error),
-                mark_failure=lambda err: self._mark_screenshot_failed(
-                    link, message=str(err), source=source
-                ),
-                result_factory=lambda error: ScreenshotSyncResult(
-                    link_asset_id,
-                    "failed",
-                    str(error),
-                ),
+            return self._record_screenshot_error(
+                link, link_asset_id, outcome.error, source=source
             )
 
         image_bytes = outcome.value
         if image_bytes is None:
-            self._mark_screenshot_failed(
-                link, message="Screenshot capture failed", source=source
-            )
-            return commit_and_return(
-                self.session,
-                ScreenshotSyncResult(link_asset_id, "failed", "Screenshot capture failed"),
+            return self._commit_screenshot_failure(
+                link, link_asset_id, "Screenshot capture failed", source=source
             )
 
         try:
-            storage_path = self._save_screenshot(link, image_bytes)
-            link.screenshot_storage_path = storage_path
-            link.screenshot_synced_at = datetime.now(timezone.utc)
-            link.screenshot_sync_status = ScreenshotSyncStatus.SYNCED
-            mark_retry_success(
-                link,
-                attempted_at_column=self.RETRYABLE_KIND.attempted_at_column,
-                retry_count_column=self.RETRYABLE_KIND.retry_count_column,
-            )
-            record_asset_job_outcome(
-                self.session,
-                asset_item_id=link_asset_id,
-                kind="link_screenshot_sync",
-                status="succeeded",
-                source=source,
-                started_at=self.RETRYABLE_KIND.read_value(
-                    link,
-                    self.RETRYABLE_KIND.attempted_at_column,
-                ),
-                finished_at=link.screenshot_synced_at,
-            )
-            return commit_and_return(
-                self.session,
-                ScreenshotSyncResult(link_asset_id, "synced"),
+            return self._finalize_screenshot(
+                link, link_asset_id, image_bytes, source=source
             )
         except ProxyRequiredError:
             # An operator misconfiguration, not a per-asset capture failure.
@@ -504,21 +413,121 @@ class LinkScreenshotSyncService(BalancedBatchMixin[AssetItemLinkModel, Screensho
             # link and permanently disable them after failed_max_retries.
             raise
         except Exception as exc:
-            return rollback_mark_failure_and_return(
-                self.session,
-                exc,
-                logger=logger,
-                log_message="Screenshot sync failed for asset %d: %s",
-                log_args=(link_asset_id, exc),
-                mark_failure=lambda err: self._mark_screenshot_failed(
-                    link, message=str(err), source=source
-                ),
-                result_factory=lambda error: ScreenshotSyncResult(
-                    link_asset_id,
-                    "failed",
-                    str(error),
-                ),
+            return self._record_screenshot_error(
+                link, link_asset_id, exc, source=source
             )
+
+    def _check_screenshot_preconditions(
+        self,
+        link: AssetItemLinkModel,
+        link_asset_id: int,
+        *,
+        force: bool,
+        source: str,
+    ) -> ScreenshotSyncResult | None:
+        """Return the result that ends a sync without storing a screenshot, if any.
+
+        Shared by the inline and parallel paths: the inline path calls it
+        before the capture, the parallel path after the batch capture, when
+        the link may have changed. Returns None when the link still needs a
+        screenshot.
+        """
+        if link.screenshot_sync_status == ScreenshotSyncStatus.MANUAL and not force:
+            return ScreenshotSyncResult(link_asset_id, "skipped_manual")
+
+        if not fast_domain_config.assets.screenshot_enabled:
+            return ScreenshotSyncResult(link_asset_id, "skipped_disabled")
+
+        if not link.url:
+            return self._commit_screenshot_failure(
+                link, link_asset_id, "No URL", source=source
+            )
+
+        return None
+
+    def _commit_screenshot_failure(
+        self,
+        link: AssetItemLinkModel,
+        link_asset_id: int,
+        message: str,
+        *,
+        source: str,
+    ) -> ScreenshotSyncResult:
+        """Mark the link failed with ``message``, commit, and return the result."""
+        self._mark_screenshot_failed(link, message=message, source=source)
+        return commit_and_return(
+            self.session,
+            ScreenshotSyncResult(link_asset_id, "failed", message),
+        )
+
+    def _finalize_screenshot(
+        self,
+        link: AssetItemLinkModel,
+        link_asset_id: int,
+        image_bytes: bytes,
+        *,
+        source: str,
+    ) -> ScreenshotSyncResult:
+        """Store a captured image and mark the link synced.
+
+        Shared by the inline and parallel paths. Errors are left to the
+        caller, which records them with ``_record_screenshot_error``.
+        """
+        storage_path = self._save_screenshot(link, image_bytes)
+        link.screenshot_storage_path = storage_path
+        link.screenshot_synced_at = datetime.now(timezone.utc)
+        link.screenshot_sync_status = ScreenshotSyncStatus.SYNCED
+        mark_retry_success(
+            link,
+            attempted_at_column=self.RETRYABLE_KIND.attempted_at_column,
+            retry_count_column=self.RETRYABLE_KIND.retry_count_column,
+        )
+        record_asset_job_outcome(
+            self.session,
+            asset_item_id=link_asset_id,
+            kind="link_screenshot_sync",
+            status="succeeded",
+            source=source,
+            started_at=self.RETRYABLE_KIND.read_value(
+                link,
+                self.RETRYABLE_KIND.attempted_at_column,
+            ),
+            finished_at=link.screenshot_synced_at,
+        )
+        return commit_and_return(
+            self.session,
+            ScreenshotSyncResult(link_asset_id, "synced"),
+        )
+
+    def _record_screenshot_error(
+        self,
+        link: AssetItemLinkModel,
+        link_asset_id: int,
+        exc: Exception,
+        *,
+        source: str,
+    ) -> ScreenshotSyncResult:
+        """Roll back, then record ``exc`` as a failed sync and return the result.
+
+        ``link_asset_id`` is passed in instead of being read from ``link``:
+        after an error the row may be expired, and loading it before the
+        rollback could fail.
+        """
+        return rollback_mark_failure_and_return(
+            self.session,
+            exc,
+            logger=logger,
+            log_message="Screenshot sync failed for asset %d: %s",
+            log_args=(link_asset_id, exc),
+            mark_failure=lambda err: self._mark_screenshot_failed(
+                link, message=str(err), source=source
+            ),
+            result_factory=lambda error: ScreenshotSyncResult(
+                link_asset_id,
+                "failed",
+                str(error),
+            ),
+        )
 
     def _capture_screenshot_inputs_parallel(
         self,

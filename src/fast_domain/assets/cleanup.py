@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Iterable
+from typing import Any, Iterable, Iterator
 
 from repom import AsyncBaseRepository, BaseRepository
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -44,15 +44,11 @@ class AssetLinkRegistry:
         return self.soft_delete_for_assets(session, [asset_id])
 
     def soft_delete_for_assets(self, session: Session, asset_ids: Iterable[int]) -> int:
-        target_ids = self._normalize_asset_ids(asset_ids)
-        if not target_ids:
-            return 0
-
         total = 0
-        for registration in self._registrations:
-            repository = BaseRepository(registration.model, session=session)
-            asset_fk_column = getattr(registration.model, registration.asset_fk)
-            total += repository.bulk_delete(filters=[asset_fk_column.in_(target_ids)])
+        for repository, filters in self._iter_cleanup_targets(
+            BaseRepository, session, asset_ids
+        ):
+            total += repository.bulk_delete(filters=filters)
         return total
 
     async def async_soft_delete_for_asset(
@@ -67,33 +63,46 @@ class AssetLinkRegistry:
         session: AsyncSession,
         asset_ids: Iterable[int],
     ) -> int:
-        target_ids = self._normalize_asset_ids(asset_ids)
-        if not target_ids:
-            return 0
-
         total = 0
-        for registration in self._registrations:
-            repository = AsyncBaseRepository(registration.model, session=session)
-            asset_fk_column = getattr(registration.model, registration.asset_fk)
-            total += await repository.bulk_delete(filters=[asset_fk_column.in_(target_ids)])
+        for repository, filters in self._iter_cleanup_targets(
+            AsyncBaseRepository, session, asset_ids
+        ):
+            total += await repository.bulk_delete(filters=filters)
         return total
 
     def purge_for_asset(self, session: Session, asset_id: int) -> int:
         return self.purge_for_assets(session, [asset_id])
 
     def purge_for_assets(self, session: Session, asset_ids: Iterable[int]) -> int:
+        total = 0
+        for repository, filters in self._iter_cleanup_targets(
+            BaseRepository, session, asset_ids
+        ):
+            total += repository.bulk_permanent_delete(filters=filters)
+        return total
+
+    def _iter_cleanup_targets(
+        self,
+        repository_class: type[Any],
+        session: Session | AsyncSession,
+        asset_ids: Iterable[int],
+    ) -> Iterator[tuple[Any, list[Any]]]:
+        """Yield a repository and its asset filter for each registered model.
+
+        Models come in registration order, each with a ``repository_class``
+        instance bound to ``session``. The caller picks the sync or async
+        repository class and runs the bulk operation, so a model is only
+        looked at after the operation on the model before it has returned.
+        Nothing is yielded when ``asset_ids`` is empty.
+        """
         target_ids = self._normalize_asset_ids(asset_ids)
         if not target_ids:
-            return 0
+            return
 
-        total = 0
         for registration in self._registrations:
-            repository = BaseRepository(registration.model, session=session)
+            repository = repository_class(registration.model, session=session)
             asset_fk_column = getattr(registration.model, registration.asset_fk)
-            total += repository.bulk_permanent_delete(
-                filters=[asset_fk_column.in_(target_ids)]
-            )
-        return total
+            yield repository, [asset_fk_column.in_(target_ids)]
 
     @staticmethod
     def _normalize_asset_ids(asset_ids: Iterable[int]) -> list[int]:
