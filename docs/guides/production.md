@@ -197,7 +197,9 @@ trusted-proxy handling (next section) rewrites only the request scheme from
 
 `fast_domain.run` (and therefore `uv run invoke server`) leaves uvicorn's
 `proxy_headers` enabled, so uvicorn resolves `request.client.host` before the
-application runs. Login and registration rate limits key on that value.
+application runs. Login and registration rate limits key on that value; an IPv6
+client is keyed by its /64 network (see
+[Login Rate Limit Contract](./auth/README.md#login-rate-limit-contract)).
 
 - uvicorn reads `X-Forwarded-For` only when the connecting peer is in its
   trusted-proxy list, then picks the right-most address that is not itself
@@ -218,7 +220,7 @@ calling the API directly:
 - Keep `config.auth.login_rate_limit_trust_forwarded_for=False`.
 - Set `FORWARDED_ALLOW_IPS=127.0.0.1,::1` when the proxy may connect over IPv6;
   the default list is IPv4 loopback only, and a `::1` peer outside the list is
-  keyed as `::1`.
+  keyed as `::/64`.
 - Direct clients, such as LAN services, are keyed by their own peer address.
 
 A config hook can set the same list:

@@ -348,6 +348,136 @@ def test_forwarded_for_header_can_be_trusted_explicitly():
     assert subject.client_ip == "203.0.113.10"
 
 
+@pytest.mark.parametrize(
+    ("client_ip", "expected"),
+    [
+        pytest.param("192.0.2.1", "192.0.2.1", id="ipv4"),
+        pytest.param("::ffff:192.0.2.1", "192.0.2.1", id="mapped-dotted"),
+        pytest.param("::FFFF:C000:0201", "192.0.2.1", id="mapped-hex"),
+        pytest.param("::ffff:192.0.2.1%eth0", "192.0.2.1", id="mapped-zone-id"),
+        pytest.param("2001:db8:0:1::1", "2001:db8:0:1::/64", id="ipv6-compressed"),
+        pytest.param(
+            "2001:0DB8:0000:0001:0000:0000:0000:0001", "2001:db8:0:1::/64", id="ipv6-full"
+        ),
+        pytest.param(
+            "2001:db8:0:1:ffff:ffff:ffff:ffff", "2001:db8:0:1::/64", id="ipv6-last-of-network"
+        ),
+        pytest.param("2001:db8:0:2::1", "2001:db8:0:2::/64", id="ipv6-next-network"),
+        pytest.param("::1", "::/64", id="ipv6-loopback"),
+        pytest.param("fe80::1", "fe80::/64", id="link-local"),
+        pytest.param("fe80::1%eth0", "fe80::/64", id="zone-id"),
+        pytest.param("fe80::%eth0", "fe80::/64", id="zone-id-on-network-address"),
+        pytest.param("testclient", "testclient", id="test-client"),
+        pytest.param("client.example.com", "client.example.com", id="host-name"),
+        pytest.param("/run/app.sock", "/run/app.sock", id="unix-socket"),
+        pytest.param("2001:db8::1%", "2001:db8::1%", id="empty-zone-id"),
+        pytest.param("", "", id="empty"),
+    ],
+)
+def test_client_rate_limit_key(client_ip, expected):
+    assert rate_limit.client_rate_limit_key(client_ip) == expected
+
+
+def _subject(client_ip: str, config: AuthConfig, *, email="user@example.com", forwarded=False):
+    request = (
+        _request(client_host="127.0.0.1", forwarded_for=client_ip)
+        if forwarded
+        else _request(client_host=client_ip)
+    )
+    if email is None:
+        return build_ip_login_rate_limit_subject(request, config)
+    return build_login_rate_limit_subject(request, email, config, "default")
+
+
+@pytest.mark.parametrize(
+    "forwarded", [False, True], ids=["peer-address", "trusted-forwarded-for"]
+)
+@pytest.mark.parametrize(
+    ("option", "key_type", "emails"),
+    [
+        pytest.param(
+            "login_rate_limit_max_failed_by_ip",
+            "ip",
+            ["a@example.com", "b@example.com", "c@example.com"],
+            id="ip",
+        ),
+        pytest.param(
+            "login_rate_limit_max_failed_by_ip", "ip", [None] * 3, id="ip-google-sign-in"
+        ),
+        pytest.param(
+            "login_rate_limit_max_failed_by_email_ip",
+            "email_ip",
+            ["user@example.com"] * 3,
+            id="email-ip",
+        ),
+    ],
+)
+async def test_addresses_of_one_ipv6_network_share_a_login_bucket(
+    option, key_type, emails, forwarded
+):
+    config = _only_one_bucket_enabled(
+        option, 2, login_rate_limit_trust_forwarded_for=forwarded
+    )
+    addresses = ["2001:db8:0:1::1", "2001:db8:0:1::2", "2001:db8:0:1:ffff:ffff:ffff:ffff"]
+    subjects = [
+        _subject(address, config, email=email, forwarded=forwarded)
+        for address, email in zip(addresses, emails, strict=True)
+    ]
+
+    decisions = [await reserve_login_attempt(subject, config) for subject in subjects]
+
+    assert decisions[:2] == [None, None]
+    assert decisions[2] is not None
+    assert decisions[2].blocked_keys == (key_type,)
+
+    other_network = _subject(
+        "2001:db8:0:2::1", config, email=emails[2], forwarded=forwarded
+    )
+    assert await reserve_login_attempt(other_network, config) is None
+
+
+def test_ipv4_mapped_and_ipv4_addresses_share_their_login_buckets():
+    config = _config()
+
+    mapped = _subject("::ffff:192.0.2.1", config)
+    ipv4 = _subject("192.0.2.1", config)
+
+    assert mapped.ip_hash == ipv4.ip_hash
+    assert mapped.email_ip_hash == ipv4.email_ip_hash
+
+
+def test_ipv4_login_and_registration_keys_are_built_from_the_address_text():
+    config = _config()
+    subject = _subject("192.0.2.1", config)
+
+    def digest(value: str) -> str:
+        return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+    # Counters in a shared store must stay valid over an upgrade.
+    assert subject.ip_hash == digest("192.0.2.1")
+    assert subject.email_ip_hash == digest(
+        f"{digest('default:user@example.com')}:{digest('192.0.2.1')}"
+    )
+    assert (
+        register_route._registration_rate_limit_key(_request(client_host="192.0.2.1"), config)
+        == "192.0.2.1"
+    )
+
+
+async def test_rate_limit_logs_keep_the_full_ipv6_address(caplog):
+    config = _only_one_bucket_enabled("login_rate_limit_max_failed_by_ip", 1)
+
+    with caplog.at_level("INFO", logger=rate_limit.logger.name):
+        for address in ("2001:db8:0:1::1", "2001:db8:0:1::2"):
+            await reserve_login_attempt(_subject(address, config), config)
+
+    records = [record for record in caplog.records if record.name == rate_limit.logger.name]
+    assert [(record.getMessage(), record.client_ip) for record in records] == [
+        ("login rate limit counter reached threshold", "2001:db8:0:1::1"),
+        ("login rate limit blocked request", "2001:db8:0:1::2"),
+    ]
+
+
 async def _client_ip_behind_uvicorn_proxy_headers(
     *,
     peer: str,

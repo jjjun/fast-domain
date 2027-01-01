@@ -5,6 +5,7 @@ from datetime import datetime
 
 import jwt
 import pytest
+from fastapi.testclient import TestClient
 
 from fast_domain.testing import authenticated_request, create_test_user_with_role
 from tests.support.auth import raise_integrity_error
@@ -544,6 +545,51 @@ class TestRegistrationRateLimit:
             assert blocked.status_code == 429
             assert blocked.json()["detail"] == "Too many requests. Please try again later."
             assert blocked.json()["retry_after"] == int(blocked.headers["retry-after"])
+
+    @pytest.mark.parametrize(
+        "forwarded", [False, True], ids=["peer-address", "trusted-forwarded-for"]
+    )
+    async def test_registration_rate_limit_counts_ipv6_clients_per_network(
+        self,
+        auth_client_factory,
+        test_config,
+        forwarded,
+    ):
+        app = _configured_auth_client(
+            auth_client_factory,
+            test_config,
+            {
+                "login_rate_limit_trust_forwarded_for": forwarded,
+                "registration_rate_limit_enabled": True,
+                "registration_rate_limit_limit": 2,
+                "registration_rate_limit_window_seconds": 60,
+            },
+        ).app
+
+        def register(index: int, address: str):
+            client = (
+                TestClient(app, headers={"X-Forwarded-For": address})
+                if forwarded
+                else TestClient(app, client=(address, 50000))
+            )
+            return client.post(
+                "/auth/register",
+                json={
+                    "email": f"ipv6-registration-{index}@example.com",
+                    "password": "SecurePassword123!",
+                    "display_name": "New User",
+                },
+            )
+
+        addresses = [
+            "2001:db8:0:1::1",
+            "2001:db8:0:1::2",
+            "2001:db8:0:1:ffff:ffff:ffff:ffff",
+            "2001:db8:0:2::1",
+        ]
+        responses = [register(index, address) for index, address in enumerate(addresses)]
+
+        assert [response.status_code for response in responses] == [201, 201, 429, 201]
 
     async def test_registration_rate_limit_is_disabled_by_default(
         self,

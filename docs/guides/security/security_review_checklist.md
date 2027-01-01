@@ -188,7 +188,7 @@ route/task/model の inventory を作らないでください。
 - 性質: password login と Google sign-in の失敗が設定された email、IP、email+IP limit に従う。production multi-process で共有 store を選ぶ。
 - 対象面: `/auth/login`、Google sign-in、rate-limit store、trusted client IP。
 - 根拠: `docs/guides/auth/README.md`、`src/fast_domain/auth/rate_limit.py`、`src/fast_domain/auth/rate_limit_store.py`、`src/fast_domain/auth/_signed_token.py`、`tests/unit_tests/test_auth_rate_limit.py`、`tests/unit_tests/test_auth_google.py`、`tests/unit_tests/test_auth_token_vectors.py`。
-- 確認方法: tenant、email/IP key、success reset、unknown client IP、proxy trust、memory/Redis backend を分け、429 と retry 情報を確認する。password login では device cookie の署名・tenant・email hash・有効期間・per-device limit を確認し、email bucket だけが skip され、IP と email+IP bucket は引き続き適用されることも確認する。
+- 確認方法: tenant、email/IP key、success reset、unknown client IP、proxy trust、memory/Redis backend を分け、429 と retry 情報を確認する。IP を使う key (login の IP と email+IP、登録、consumer が `rate_limit_dependency()` などに渡す独自の key) が `client_rate_limit_key()` を通り、IPv6 client を /64 単位で数えること、IPv4-mapped address が IPv4 address と同じ key になることも確認する。password login では device cookie の署名・tenant・email hash・有効期間・per-device limit を確認し、email bucket だけが skip され、IP と email+IP bucket は引き続き適用されることも確認する。
 - 結果: `未確認` / 証拠: —
 
 ### AUTH-05 — streaming authentication

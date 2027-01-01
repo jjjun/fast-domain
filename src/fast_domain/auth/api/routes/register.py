@@ -11,7 +11,11 @@ from fast_domain.auth._config import load_auth_runtime
 from fast_domain.auth.backend import AuthMount
 from fast_domain.auth.config import AuthConfig, AuthProductionConfigError
 from fast_domain.auth.manager import requires_admin_password_guard
-from fast_domain.auth.rate_limit import get_client_ip, rate_limit_dependency
+from fast_domain.auth.rate_limit import (
+    client_rate_limit_key,
+    get_client_ip,
+    rate_limit_dependency,
+)
 from fast_domain.auth.schemas import (
     ErrorResponse,
     ManagedUserRead,
@@ -36,7 +40,7 @@ _unknown_client_warning_lock = Lock()
 def _registration_rate_limit_key(request: Request, auth_config: AuthConfig) -> str:
     client_ip = get_client_ip(request, auth_config)
     if client_ip is not None:
-        return client_ip
+        return client_rate_limit_key(client_ip)
 
     global _unknown_client_warning_emitted
     if not _unknown_client_warning_emitted:

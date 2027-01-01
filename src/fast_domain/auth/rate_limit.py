@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hmac
+import ipaddress
 import logging
 import secrets
 import time
@@ -32,6 +33,8 @@ LOGIN_RATE_LIMIT_KEY_PREFIX = "auth:login:failed"
 LOGIN_DEVICE_TOKEN_VERSION = 1
 LOGIN_DEVICE_TOKEN_DOMAIN = b"fast-domain:login-device:v1"
 RATE_LIMIT_DETAIL = "Too many requests. Please try again later."
+# One IPv6 subscriber normally controls a whole network of this size.
+IPV6_CLIENT_PREFIX_LENGTH = 64
 
 
 class RateLimitExceeded(Exception):
@@ -183,7 +186,7 @@ def build_login_rate_limit_subject(
     email = (username or "").strip().lower()
     client_ip = get_client_ip(request, config)
     email_hash = _hash_identifier(f"{tenant}:{email}" if email else f"{tenant}:unknown")
-    ip_hash = _hash_identifier(client_ip) if client_ip else None
+    ip_hash = _hash_identifier(client_rate_limit_key(client_ip)) if client_ip else None
     email_ip_hash = _hash_identifier(f"{email_hash}:{ip_hash}") if ip_hash else None
 
     return LoginRateLimitSubject(
@@ -202,7 +205,7 @@ def build_ip_login_rate_limit_subject(
     client_ip = get_client_ip(request, config)
     return LoginRateLimitSubject(
         email_hash=None,
-        ip_hash=_hash_identifier(client_ip) if client_ip else None,
+        ip_hash=_hash_identifier(client_rate_limit_key(client_ip)) if client_ip else None,
         email_ip_hash=None,
         client_ip=client_ip,
     )
@@ -487,6 +490,10 @@ def _email_ip_bucket(
 
 
 def get_client_ip(request: Request, config: AuthConfig) -> str | None:
+    """Return the full client address of a request, for logs and other records.
+
+    Pass it through ``client_rate_limit_key`` before using it as a rate-limit key.
+    """
     if config.login_rate_limit_trust_forwarded_for:
         forwarded_for = request.headers.get("x-forwarded-for")
         if forwarded_for:
@@ -498,6 +505,27 @@ def get_client_ip(request: Request, config: AuthConfig) -> str | None:
         return None
 
     return request.client.host
+
+
+def client_rate_limit_key(client_ip: str) -> str:
+    """Return the text that identifies a client address in a rate-limit key.
+
+    An IPv6 client is identified by its /64 network, because it can take a new
+    address inside that network for every request. An IPv4-mapped IPv6 address
+    gives its IPv4 address. An IPv4 address, and text that is not an IP
+    address, is returned unchanged.
+    """
+    try:
+        address = ipaddress.ip_address(client_ip)
+    except ValueError:
+        return client_ip
+    if address.version == 4:
+        return client_ip
+    if address.ipv4_mapped is not None:
+        return str(address.ipv4_mapped)
+    # int() drops the zone id, which IPv6Network can otherwise keep.
+    network = ipaddress.IPv6Network((int(address), IPV6_CLIENT_PREFIX_LENGTH), strict=False)
+    return str(network)
 
 
 def _hash_identifier(value: str) -> str:
@@ -515,6 +543,7 @@ __all__ = [
     "RedisRateLimitStore",
     "build_ip_login_rate_limit_subject",
     "build_login_rate_limit_subject",
+    "client_rate_limit_key",
     "get_client_ip",
     "get_rate_limiter",
     "handle_rate_limit_exceeded",

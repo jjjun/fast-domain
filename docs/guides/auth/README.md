@@ -536,6 +536,14 @@ mounts does not share a counter. The client IP counter is not tenant-scoped. It
 is shared by every mount's password login and by Google sign-in (see below), so
 failures against one mount count toward the IP limit on all of them.
 
+The client IP and email + IP counters identify an IPv4 client by its address and
+an IPv6 client by its /64 network, because one IPv6 subscriber normally controls
+a whole /64 and can use a new address for every request. All clients in one /64
+therefore share these counters, as clients behind one IPv4 NAT address do. An
+IPv4-mapped IPv6 address (`::ffff:192.0.2.1`) counts as its IPv4 address, and a
+zone id (`fe80::1%eth0`) is ignored. The prefix length is fixed. Log records keep
+the full client address.
+
 Each login attempt is reserved before password verification. Every configured
 counter is incremented first, as one atomic step per counter, and the attempt
 is blocked when any counter's new value exceeds its limit. Concurrent requests
@@ -692,6 +700,38 @@ async def write_user(user_id: int):
     ...
 ```
 
+To limit by client address, build the key with `client_rate_limit_key()`. It
+applies the IPv6 rule of the login counters (see
+[Login Rate Limit Contract](#login-rate-limit-contract)). `get_client_ip()`
+returns the full address, so its value used directly as the key lets an IPv6
+client avoid the limit by changing its address:
+
+```python
+from fastapi import Request
+
+from fast_domain.auth.rate_limit import (
+    client_rate_limit_key,
+    get_client_ip,
+    rate_limit_dependency,
+)
+from fast_domain.config import config
+
+
+def client_key(request: Request) -> str:
+    client_ip = get_client_ip(request, config.auth)
+    return client_rate_limit_key(client_ip) if client_ip else "unknown-client"
+
+
+contact_limit_dependency = rate_limit_dependency(
+    "contact-form",
+    limit=5,
+    window_seconds=3600,
+    key_fn=client_key,
+)
+```
+
+Text that is not an IP address, such as a host name, is returned unchanged.
+
 `consume_sync()` provides the same behavior for synchronous call sites. Each
 limiter key is stored as `ratelimit:{name}:{sha256(key)}`, so the supplied key
 is not stored in Redis. `rate_limit_dependency()` raises HTTP `429` with a
@@ -713,8 +753,9 @@ either setting while the limit is enabled. A request over the limit gets the
 resolved as for login: `request.client.host` as resolved by uvicorn's
 `FORWARDED_ALLOW_IPS`, unless `login_rate_limit_trust_forwarded_for` makes
 fast-domain trust the first `X-Forwarded-For` value from every peer; leave that
-flag off unless the server does not resolve proxy headers itself. Production
-startup warns when registration is enabled without its rate limit.
+flag off unless the server does not resolve proxy headers itself. IPv6 clients
+are counted per /64 network, also as for login. Production startup warns when
+registration is enabled without its rate limit.
 
 The production security check reports
 `registration rate limit is enabled for public registration` and fails when
