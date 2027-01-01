@@ -123,25 +123,60 @@ Generic uploads use:
 
 - `config.files.max_file_size` (default 50 MiB)
 - `config.files.max_request_body_bytes` (default: `max_file_size` plus 1 MiB)
+- `config.files.max_json_body_bytes` (default 2 MiB)
+- `config.files.max_urlencoded_body_bytes` (default 256 KiB)
 - `config.files.allowed_extensions`
 - `config.files.allowed_mime_types`
 
 `create_app()` installs an ASGI request-body limit middleware for every HTTP
 route. It counts received body bytes before FastAPI parses multipart, JSON, or
-other request bodies, and returns `413` as soon as the configured limit is
-exceeded. Multipart boundaries and form fields count toward the total, as do
-all files in a request. The per-file `max_file_size` check remains in place as
-a second check after parsing.
+other request bodies, and returns `413` with the plain text
+`Request body too large` as soon as the configured limit is exceeded. Multipart
+boundaries and form fields count toward the total, as do all files in a request.
+The per-file `max_file_size` check remains in place as a second check after
+parsing.
+
+### Overall cap
 
 Set `config.files.max_request_body_bytes` to a positive integer for an explicit
 total request-body cap. `None` uses `config.files.max_file_size + 1 MiB`, which
 allows room for ordinary multipart framing around a single maximum-sized file.
-Set it to `0` to disable the application-level request-body cap; negative
-values are invalid. A reverse proxy or ingress body-size cap is still
-recommended so oversized requests can be rejected before reaching the Python
-worker.
+Set it to `0` to disable the overall cap; negative values are invalid. A reverse
+proxy or ingress body-size cap is still recommended so oversized requests can be
+rejected before reaching the Python worker.
 
-To apply a tighter cap to a router, configure its route class with
+### JSON and urlencoded caps
+
+FastAPI parses a request body before it runs the dependencies of a route, and
+authentication and rate limits are dependencies. JSON and urlencoded bodies
+therefore have lower caps than uploads:
+
+| Request `Content-Type` | Setting | Default |
+|---|---|---|
+| `application/json`, `application/*+json`, or none | `config.files.max_json_body_bytes` | 2 MiB |
+| `application/x-www-form-urlencoded` | `config.files.max_urlencoded_body_bytes` | 256 KiB |
+| anything else, such as `multipart/form-data` or a raw upload | only the overall cap | |
+
+- The content type is matched the way FastAPI and Starlette match it: the first
+  `Content-Type` header counts, and letter case and parameters such as `charset`
+  do not matter. A client that uploads raw bytes must send a content type,
+  because a request without one gets the JSON cap.
+- These caps are checked when the body is read. A larger declared
+  `Content-Length` is rejected before any byte is read, and a body without a
+  declared length is rejected once it exceeds the cap. A route that answers
+  without reading its body is not affected.
+- They never loosen the overall cap. Each setting is independent: `0` disables
+  that cap only, and the JSON and urlencoded caps still apply when
+  `max_request_body_bytes` is `0`. Negative values are invalid.
+
+Limitation: a `multipart/form-data` body sent to a route without its own cap,
+such as the upload route `POST /files/upload`, is still received and parsed up to
+the overall cap before the caller is authenticated. Keep the reverse proxy or
+ingress cap in place for these routes.
+
+### Route caps
+
+To give a router its own cap, configure its route class with
 `body_limited_route_class(max_body_bytes)`:
 
 ```python
@@ -155,9 +190,23 @@ router = APIRouter(route_class=body_limited_route_class(8 * 1024 * 1024))
 For a single route, pass the same factory result as `route_class_override` to
 `router.add_api_route()`. The factory configures `BodyLimitedAPIRoute`, which
 rejects declared or received bodies over the route cap with `413`. When an
-effective global cap is enabled, a route cap must not exceed it. If the global
+effective overall cap is enabled, a route cap must not exceed it. If the overall
 cap is disabled, the route cap still applies; per-route limits can tighten the
-global cap but cannot loosen or disable it.
+overall cap but cannot loosen or disable it.
+
+A route cap replaces the JSON and urlencoded caps for its routes, in both
+directions: it may be higher or lower than they are, and it applies to every
+content type. A project with a route that accepts JSON above
+`max_json_body_bytes` declares a route cap for that route, as in the example
+above, and leaves the setting unchanged for all other routes. Raise
+`max_json_body_bytes` itself only when a body is read outside an `APIRoute`, for
+example by a mounted ASGI app or by a middleware. Such code cannot declare a
+route cap.
+
+The auth routes that read a body declare a cap of 64 KiB, or the overall cap when
+that is lower.
+
+### Content validation
 
 Content validation uses lightweight header sniffing for common binary formats:
 

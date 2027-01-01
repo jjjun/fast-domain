@@ -32,7 +32,11 @@ from fast_domain.auth.schemas import (
     UserCreate,
 )
 
-from ._shared import map_user_create_errors, to_managed_user_read
+from ._shared import (
+    AuthBodyLimitedAPIRoute,
+    map_user_create_errors,
+    to_managed_user_read,
+)
 
 
 async def _load_capability_target(
@@ -54,7 +58,7 @@ async def _load_capability_target(
 
 def create_admin_router() -> APIRouter:
     """Create admin user management routes."""
-    router = APIRouter()
+    router = APIRouter(route_class=AuthBodyLimitedAPIRoute)
 
     @router.post(
         "/admin/users",

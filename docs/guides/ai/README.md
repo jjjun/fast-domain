@@ -808,6 +808,10 @@ transport の設定は従来どおり `StreamableHTTPSessionManager(json_respons
 stateless=True)` で、`security_settings` は未設定にしている（Host ヘッダ=DNS
 rebinding の検査はオフのまま。公開ホスト名で `421` にならない）。2.x で増えた引数は
 既定値のままで、要求 body の上限 **4 MiB**（超過は `413`）はその既定値に由来する。
+`create_app()` が作る app では、それより先に `config.files.max_json_body_bytes`
+（既定 **2 MiB**、超過は `413`）が効く。MCP の mount は route ごとの上限を宣言できない
+ので、2 MiB を超える要求を受けるときはこの設定を上げる
+（[Files Guide](../files/README.md#size-limits) 参照）。
 
 `tools/call` の結果と error 文言は 1.x から変わらない。どの失敗も `isError` が真で
 text が 1 つの tool error result として返り、2026-07-28 と `initialize` のどちらの

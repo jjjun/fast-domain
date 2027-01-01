@@ -110,8 +110,21 @@ before route handlers parse request bodies. The default is
 `config.files.max_file_size + 1 MiB` (51 MiB with the default 50 MiB per-file
 limit). The total includes multipart framing, form fields, and every file in
 the request. Set a positive value to choose another total limit, or set `0` to
-disable the application-level cap; `None` keeps the derived default. Existing
-per-file upload checks remain active.
+disable the overall cap; `None` keeps the derived default. Existing per-file
+upload checks remain active.
+
+JSON and urlencoded bodies have lower caps, because FastAPI parses them before
+authentication and rate limits run: `config.files.max_json_body_bytes` (default
+2 MiB) and `config.files.max_urlencoded_body_bytes` (default 256 KiB). `0`
+disables one of them, and the overall cap then applies alone. A route that
+declares its own cap with `body_limited_route_class()` uses that cap instead;
+the auth routes that read a body use 64 KiB. Before an upgrade, look for routes
+that accept larger JSON or urlencoded bodies and declare a route cap for them.
+See [Files Guide: Size Limits](./files/README.md#size-limits) for how a request
+is classified.
+
+These caps do not cover `multipart/form-data` on upload routes: such a body is
+still parsed up to the overall cap before the caller is authenticated.
 
 Configure a reverse-proxy or ingress request-size cap as well. It can reject an
 oversized upload before the request reaches the Python worker; keep its limit

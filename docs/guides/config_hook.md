@@ -39,8 +39,14 @@ file 関連設定は `config.files` に集約されています。
 - `config.files.upload_asset_path`
 - `config.files.default_group`
 - `config.files.max_file_size`
+- `config.files.max_request_body_bytes`
+- `config.files.max_json_body_bytes`
+- `config.files.max_urlencoded_body_bytes`
 - `config.files.allowed_extensions`
 - `config.files.allowed_mime_types`
+
+`max_*_body_bytes` は request body のサイズ上限です。既定値、content type の判定、
+route ごとの上限との関係は [Files Guide](./files/README.md#size-limits) を参照してください。
 
 実際の path 解決は `data_path` を踏まえて helper で行います。
 

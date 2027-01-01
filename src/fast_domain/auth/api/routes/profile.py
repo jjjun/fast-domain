@@ -35,6 +35,8 @@ from fast_domain.auth.schemas import (
 )
 from fast_domain.auth.streaming import extract_stream_auth_tokens
 
+from ._shared import AuthBodyLimitedAPIRoute
+
 
 async def _has_recent_access_token(
     request: Request,
@@ -58,7 +60,7 @@ async def _has_recent_access_token(
 
 def create_profile_router(current_user_dependency: Callable, mount: AuthMount) -> APIRouter:
     """Create current user and profile routes bound to one mount's current user."""
-    router = APIRouter()
+    router = APIRouter(route_class=AuthBodyLimitedAPIRoute)
 
     @router.get(
         "/me",

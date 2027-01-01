@@ -74,6 +74,12 @@ responses:
 - `404` when the mount sets `allow_password_login=False`, because the route is
   not mounted. See [Password Login Opt-Out](#password-login-opt-out).
 
+Every auth route that reads a request body accepts at most 64 KiB, whatever the
+content type, and returns `413` with the plain text `Request body too large` for
+a larger one. The check runs before the body is parsed, so before authentication
+and the rate limits. A lower `config.files.max_request_body_bytes` also lowers
+this cap. See [Files Guide: Size Limits](../files/README.md#size-limits).
+
 `GET /auth/admin/users` accepts `limit` (default 100, max 1000), `offset`
 (default 0), the optional `tenant` filter described under
 [Tenants](#tenants). `DELETE /auth/admin/users/{user_id}` returns `204` with no

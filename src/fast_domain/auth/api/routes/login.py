@@ -33,10 +33,12 @@ from fast_domain.auth.schemas import (
     TokenResponse,
 )
 
+from ._shared import AuthBodyLimitedAPIRoute
+
 
 def create_login_router(mount: AuthMount) -> APIRouter:
     """Create login and logout routes for one auth mount."""
-    router = APIRouter()
+    router = APIRouter(route_class=AuthBodyLimitedAPIRoute)
 
     if mount.allow_password_login:
         @router.post(

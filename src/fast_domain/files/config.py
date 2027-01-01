@@ -20,6 +20,9 @@ class FileConfig:
     max_file_size: int = field(default=50 * 1024 * 1024)
     # None uses max_file_size plus 1 MiB; zero disables the request-body cap.
     max_request_body_bytes: int | None = field(default=None)
+    # Lower caps by content type. Zero disables one; the request-body cap remains.
+    max_json_body_bytes: int = field(default=2 * 1024 * 1024)
+    max_urlencoded_body_bytes: int = field(default=256 * 1024)
     allowed_extensions: set[str] = field(
         default_factory=lambda: {
             ".jpg",
@@ -75,6 +78,20 @@ class FileConfig:
         if self.max_request_body_bytes < 0:
             raise ValueError("max_request_body_bytes must not be negative")
         return self.max_request_body_bytes
+
+    def get_max_json_body_bytes(self) -> int | None:
+        if self.max_json_body_bytes == 0:
+            return None
+        if self.max_json_body_bytes < 0:
+            raise ValueError("max_json_body_bytes must not be negative")
+        return self.max_json_body_bytes
+
+    def get_max_urlencoded_body_bytes(self) -> int | None:
+        if self.max_urlencoded_body_bytes == 0:
+            return None
+        if self.max_urlencoded_body_bytes < 0:
+            raise ValueError("max_urlencoded_body_bytes must not be negative")
+        return self.max_urlencoded_body_bytes
 
     @staticmethod
     def normalize_upload_kind(upload_kind: str) -> str:

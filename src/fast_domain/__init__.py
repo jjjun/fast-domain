@@ -72,6 +72,8 @@ def configure_middleware(app) -> None:
     app.add_middleware(
         RequestBodyLimitMiddleware,
         max_body_bytes=config.files.get_max_request_body_bytes(),
+        max_json_body_bytes=config.files.get_max_json_body_bytes(),
+        max_urlencoded_body_bytes=config.files.get_max_urlencoded_body_bytes(),
     )
 
 

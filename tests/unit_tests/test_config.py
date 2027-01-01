@@ -257,6 +257,28 @@ def test_request_body_limit_can_be_disabled_and_rejects_negative_values():
         settings.get_max_request_body_bytes()
 
 
+def test_content_type_body_caps_have_their_own_defaults():
+    settings = FileConfig()
+
+    assert settings.get_max_json_body_bytes() == 2 * 1024 * 1024
+    assert settings.get_max_urlencoded_body_bytes() == 256 * 1024
+
+
+@pytest.mark.parametrize("name", ["max_json_body_bytes", "max_urlencoded_body_bytes"])
+def test_content_type_body_cap_can_be_disabled_and_rejects_negative_values(name):
+    settings = FileConfig(**{name: 7})
+    get_cap = getattr(settings, f"get_{name}")
+
+    assert get_cap() == 7
+
+    setattr(settings, name, 0)
+    assert get_cap() is None
+
+    setattr(settings, name, -1)
+    with pytest.raises(ValueError, match=f"{name} must not be negative"):
+        get_cap()
+
+
 def test_server_port_validation():
     """Test server port validation."""
     config = FastDomainConfig()

@@ -12,8 +12,9 @@ def run_asgi_request(
     body: bytes,
     headers: list[tuple[bytes, bytes]],
     chunk_size: int,
+    method: str = "POST",
 ) -> tuple[int, bytes, int]:
-    """Send one POST request to ``app`` and count the body bytes it reads.
+    """Send one request to ``app`` and count the body bytes it reads.
 
     ``receive`` hands out ``body`` in pieces of ``chunk_size`` bytes, one piece
     per call, and answers ``http.disconnect`` after the last piece. Returns the
@@ -54,7 +55,7 @@ def run_asgi_request(
                 "type": "http",
                 "asgi": {"version": "3.0", "spec_version": "2.3"},
                 "http_version": "1.1",
-                "method": "POST",
+                "method": method,
                 "scheme": "http",
                 "path": path,
                 "raw_path": path.encode("ascii"),

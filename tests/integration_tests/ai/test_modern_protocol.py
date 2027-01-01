@@ -431,6 +431,30 @@ def test_a_request_body_over_four_mebibytes_is_refused(mcp):
     assert response.status_code == 413
 
 
+def test_the_json_cap_of_create_app_applies_to_the_mount(
+    ai_enabled, auth_client_factory, external_auth, idp, tools, monkeypatch
+):
+    """``build_app()`` has no shared middleware, so this one uses ``create_app()``."""
+    from fast_domain import create_app
+    from fast_domain.ai.api import ai_lifespan
+    from fast_domain.auth.api.routes import create_auth_router
+
+    monkeypatch.setattr(config.auth, "enable", True)
+    # Over the default JSON cap and under the limit of the SDK.
+    params = {"name": "echo_tool", "arguments": {"value": 1}, "pad": "x" * (3 << 20)}
+
+    def call(token):
+        app = create_app(routers=[create_auth_router()], lifespan=ai_lifespan)
+        with auth_client_factory(app) as client:
+            return McpSession(client, token).modern("tools/call", params)
+
+    assert call(None).status_code == 401
+    assert call(idp.mint()).status_code == 413
+
+    monkeypatch.setattr(config.files, "max_json_body_bytes", 0)
+    assert call(idp.mint()).status_code == 200
+
+
 # --- initialize ----------------------------------------------------------------------
 
 

@@ -20,7 +20,11 @@ from fast_domain.auth.schemas import (
     UserCreate,
 )
 
-from ._shared import map_user_create_errors, to_managed_user_read
+from ._shared import (
+    AuthBodyLimitedAPIRoute,
+    map_user_create_errors,
+    to_managed_user_read,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -57,7 +61,7 @@ def create_register_router(mount: AuthMount) -> APIRouter:
             "admin-equivalent when allow_user_registration=True"
         )
 
-    router = APIRouter()
+    router = APIRouter(route_class=AuthBodyLimitedAPIRoute)
     dependencies = []
     if auth_config.registration_rate_limit_enabled:
         dependencies.append(

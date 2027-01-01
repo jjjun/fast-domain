@@ -36,6 +36,8 @@ from fast_domain.auth.schemas import (
     TokenResponse,
 )
 
+from ._shared import AuthBodyLimitedAPIRoute
+
 logger = logging.getLogger(__name__)
 
 GOOGLE_CODE_INVALID = "GOOGLE_CODE_INVALID"
@@ -86,7 +88,7 @@ def create_google_router(
     global ``google_require_pkce`` / ``google_require_nonce`` at request time,
     so a caller that omits them never silently disables a global requirement.
     """
-    router = APIRouter()
+    router = APIRouter(route_class=AuthBodyLimitedAPIRoute)
 
     async def _verify_and_complete(
         id_token: str,
